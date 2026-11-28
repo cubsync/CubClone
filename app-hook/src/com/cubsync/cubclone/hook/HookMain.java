@@ -82,27 +82,6 @@ public final class HookMain extends XposedModule {
         }
     }
 
-    /**
-     * 运行时白名单：只有这些包进程里才装「禁止补图标」的钩子。
-     *
-     * <p>注意这和 {@code scope.list} 是两件事：scope.list 是**默认注入范围**，只列已经确认
-     * 有这套私有实现的桌面（ColorOS 系）；这里是**一旦被注入就尝试挂载**的范围，留给用户在
-     * LSPosed 里手动勾选的其它桌面。没被注入的包根本走不到这里，留着不会主动碰别人进程。
-     */
-    private static final String[] LAUNCHERS = {
-            "com.android.launcher",                  // ColorOS / 部分 AOSP 衍生
-            "com.android.launcher3",                 // AOSP / LineageOS
-            "com.android.launcher3u",                // AOSP 测试版
-            "com.oppo.launcher",                     // ColorOS 旧包名
-            "com.coloros.launcher",
-            "com.miui.home",                         // MIUI / HyperOS
-            "com.google.android.apps.nexuslauncher", // Pixel
-            "com.huawei.android.launcher",
-            "com.sec.android.app.launcher",          // One UI
-            "com.meizu.flyme.launcher",
-            "com.bbk.launcher2",                     // vivo
-    };
-
     /** 共享存储的宿主进程：A13 起在 APEX 里（module 后缀），旧版在 /system/priv-app */
     private static final String[] MEDIA_PKGS = {
             "com.android.providers.media.module",        // AOSP / 多数 ROM 的 APEX 包
@@ -122,21 +101,10 @@ public final class HookMain extends XposedModule {
         return false;
     }
 
-    private static boolean isLauncher(String pkg) {
-        if (pkg == null) {
-            return false;
-        }
-        for (String k : LAUNCHERS) {
-            if (k.equals(pkg)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     /**
-     * 桌面进程的入口。普通应用进程不会走 {@link #onSystemServerStarting}，
-     * 必须在这里装「禁止把空间应用补到主空间桌面」的钩子（OP12 实测）。
+     * 普通应用进程的入口。默认作用域只有 {@code system} 与媒体存储宿主进程，
+     * 这里只处理后者（媒体存储附加组）。桌面进程不再注入——「建空间不往主空间补图标」
+     * 由 system_server 里的 {@link LauncherProfileHook} 拦用户枚举即可，不需要碰桌面进程。
      */
     @Override
     public void onPackageLoaded(PackageLoadedParam param) {
@@ -150,19 +118,9 @@ public final class HookMain extends XposedModule {
                 int mh = new MediaUserHook(this).apply(cl);
                 Log.i(TAG, "media(" + pkg + "): hooks=" + mh);
                 mark("sys.cubclone.hook.media.ver", BuildVer.V);
-                return;
             }
-            if (!isLauncher(pkg)) {
-                return;
-            }
-            int lw = new LauncherAddHook(this).apply(cl);
-            Log.i(TAG, "launcher(" + pkg + "): hooks=" + lw);
-            mark("sys.cubclone.hook.lw", String.valueOf(lw));
-            // 桌面进程单独上报自己的版本：只重启桌面时，system_server 那份还是旧值，
-            // 两个属性分开写，界面才能分别说清「哪部分待重启」。
-            mark("sys.cubclone.hook.lw.ver", BuildVer.V);
         } catch (Throwable t) {
-            Log.e(TAG, "launcher add init failed", t);
+            Log.e(TAG, "media init failed", t);
         }
     }
 

@@ -44,12 +44,20 @@ final class LauncherProfileHook {
     static final String PROP_HITS = "sys.cubclone.hook.lp.hits";
     static final String PROP_LAST = "sys.cubclone.hook.lp";
 
-    /** 默认 HOME 解析失败时兜底认这些包名（只是兜底，正常靠 resolveActivity） */
+    /**
+     * 默认 HOME 解析失败时兜底认这些包名（只是兜底，正常靠 resolveActivity）。
+     *
+     * <p>`com.android.launcher` 必须在内：OP12（ColorOS 16）的桌面包名就是这个，
+     * 以前只列了 `com.android.launcher3`，导致 {@link #fromLauncher} 判假、
+     * 拦截一次都不触发（2026-11-28 实测 `lp=5` 装上但 `lp.hits` 全空）。
+     */
     private static final String[] KNOWN_LAUNCHERS = {
+            "com.android.launcher",
+            "com.android.launcher3",
+            "com.android.launcher3u",
             "com.meizu.flyme.launcher",
             "com.oppo.launcher",
             "com.coloros.launcher",
-            "com.android.launcher3",
             "com.google.android.apps.nexuslauncher",
             "com.miui.home",
             "com.huawei.android.launcher",
@@ -350,10 +358,19 @@ final class LauncherProfileHook {
                 return false;
             }
             for (String p : pkgs) {
+                if (p == null) {
+                    continue;
+                }
                 for (String k : KNOWN_LAUNCHERS) {
                     if (k.equals(p)) {
                         return true;
                     }
+                }
+                // 兜底：包名带 launcher 的（新 ROM 常改包名）。排除 overlay / rro 资源覆盖包，
+                // 它们的 uid 与宿主桌面不同，不能当成桌面。
+                String lp = p.toLowerCase(java.util.Locale.ROOT);
+                if (lp.contains("launcher") && !lp.contains("overlay") && !lp.contains("rro")) {
+                    return true;
                 }
             }
         } catch (Throwable ignored) {

@@ -1485,9 +1485,29 @@ public final class CloneStore {
         return null;
     }
 
-    /** 系统服务里拦截点的挂载数（{@code LauncherAppsHook}）。空串 = 模块没加载。 */
+    /**
+     * 系统服务里两个拦截点的挂载数，形如 {@code la1,lp2}。空串 = 模块没加载。
+     *
+     * <p>读 {@code sys.cubclone.hook.apply}（形如 {@code ctor=3,m=1,…,lp=2,la=1,…}）而不是
+     * {@code la}/{@code lp} 两个属性：后两者只在命中时写，重启后没触发过就是空，会被误判成没挂上。
+     */
     public static String guardPoints() {
-        return Shell.raw("getprop", "sys.cubclone.hook.la").trim();
+        String apply = Shell.raw("getprop", "sys.cubclone.hook.apply").trim();
+        if (apply.length() == 0) return "";
+        return "la" + numAfter(apply, ",la=") + ",lp" + numAfter(apply, ",lp=");
+    }
+
+    /** 从 {@code a=1,b=2} 里取某个键后面的整数；取不到返回 0 */
+    private static int numAfter(String s, String key) {
+        int i = s.indexOf(key);
+        if (i < 0) return 0;
+        int j = i + key.length();
+        int n = 0;
+        while (j < s.length() && s.charAt(j) >= '0' && s.charAt(j) <= '9') {
+            n = n * 10 + (s.charAt(j) - '0');
+            j++;
+        }
+        return n;
     }
 
     /** 用户枚举拦截点的挂载数（{@code LauncherProfileHook}）。空串 = 模块没加载。 */

@@ -102,9 +102,11 @@ public final class HookMain extends XposedModule {
     }
 
     /**
-     * 普通应用进程的入口。默认作用域只有 {@code system} 与媒体存储宿主进程，
-     * 这里只处理后者（媒体存储附加组）。桌面进程不再注入——「建空间不往主空间补图标」
-     * 由 system_server 里的 {@link LauncherProfileHook} 拦用户枚举即可，不需要碰桌面进程。
+     * 普通应用进程的入口：只做媒体存储附加组。
+     *
+     * <p>桌面进程不注入。「建空间不往主空间桌面补图标」全部在 system_server 里解决
+     * （{@link LauncherProfileHook} 拦用户枚举、{@link LauncherAppsHook} 拦用户列表与包回调），
+     * 不碰桌面进程。
      */
     @Override
     public void onPackageLoaded(PackageLoadedParam param) {
@@ -120,7 +122,7 @@ public final class HookMain extends XposedModule {
                 mark("sys.cubclone.hook.media.ver", BuildVer.V);
             }
         } catch (Throwable t) {
-            Log.e(TAG, "media init failed", t);
+            Log.e(TAG, "package hook init failed", t);
         }
     }
 

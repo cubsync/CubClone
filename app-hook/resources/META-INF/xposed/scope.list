@@ -1,3 +1,4 @@
 system
-com.android.providers.media
 com.android.providers.media.module
+com.google.android.providers.media.module
+com.android.providers.media

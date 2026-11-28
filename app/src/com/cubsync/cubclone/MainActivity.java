@@ -161,6 +161,8 @@ public class MainActivity extends Activity {
     private final Set<String> sysApps = new HashSet<String>();
     /** 没有桌面入口的包（「显示无图标应用」打开时才收）；列表里不受「显示全部」控制 */
     private final Set<String> noIconPkgs = new HashSet<String>();
+    /** 上次建清单时「显示无图标应用」的取值：变了必须整表重载，否则开关切了列表不动 */
+    private volatile Boolean noIconAtLoad;
 
     /** 显示范围开关：主界面和设置页共用同一个 show_all */
     private final android.widget.CompoundButton.OnCheckedChangeListener scopeListener =
@@ -308,7 +310,16 @@ public class MainActivity extends Activity {
             }
         }
         boolean dm = isNight(), bm2 = isBlack();
-        if (CloneStore.dirty || CloneStore.takeSpacesDirty(this) || groups.isEmpty()) {
+        // 「显示无图标应用」是在建清单时才展开的：设置页改了开关回主页必须整表重载，
+        // 否则列表纹丝不动，要杀进程重进才生效。
+        boolean noIconNow = sp().getBoolean("grid_show_noicon", false);
+        boolean noIconChanged = noIconAtLoad == null || noIconAtLoad.booleanValue() != noIconNow;
+        if (noIconChanged) {
+            // 光 refresh 不够：refresh 只在 metaDirty 时才重建分类清单，
+            // 不置脏的话 noIconPkgs 还是旧的，列表照样不动。
+            CloneStore.metaDirty = true;
+        }
+        if (CloneStore.dirty || CloneStore.takeSpacesDirty(this) || groups.isEmpty() || noIconChanged) {
             lastDark = dm;
             lastBlack = bm2;
             refresh();
@@ -841,7 +852,9 @@ public class MainActivity extends Activity {
         }
         // 「显示无图标应用」：把没有桌面入口的包也补进清单（设置里开，默认关）。
         // 系统服务、提供者这类应用进不了桌面，但用户要能看到/克隆它们。
-        if (sp().getBoolean("grid_show_noicon", false)) {
+        boolean withNoIcon = sp().getBoolean("grid_show_noicon", false);
+        noIconAtLoad = Boolean.valueOf(withNoIcon);
+        if (withNoIcon) {
             for (String pkg : CloneStore.allPkgNames()) {
                 if (pkg.equals(getPackageName()) || labelCache.containsKey(pkg)) continue;
                 try {

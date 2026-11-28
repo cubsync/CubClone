@@ -5,9 +5,10 @@ set -eu
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 # 按 ABI 出包：assets/zstd 只有一份 zstd 会被打进包，别的架构带上也跑不了、白占 300~400 KB
-# 用法：bash app/build.sh [arm64-v8a|universal|armeabi-v7a|x86_64]，不传 = arm64-v8a
-#   业界惯例就两个包：arm64-v8a（绝大多数设备）+ universal（全架构一份，给老机/模拟器）
-ABI="${1:-${ABI:-arm64-v8a}}"
+# 用法：bash app/build.sh [universal|arm64-v8a|armeabi-v7a|x86_64]，不传 = universal
+#   交付默认一个 universal 包（全架构一份），别只出 arm64 —— 用户设备矩阵里有 32 位和模拟器。
+#   要省体积时才显式传 arm64-v8a 出单架构包（只用于临时测试）。
+ABI="${1:-${ABI:-universal}}"
 case "$ABI" in all|universal) ABI=universal ;; esac
 
 SDK="${ANDROID_HOME:-D:/Dev/Android/Sdk}"

@@ -139,8 +139,177 @@ final class LauncherProfileHook {
                 Log.w(TAG, "lp hook failed: " + m + " " + t);
             }
         }
+        n += hookGetProfiles(cl);
+        n += hookGetUsers(cl);
         Log.i(TAG, "lp: hooks=" + n);
         return n;
+    }
+
+    /**
+     * AOSP 的 {@code UserManagerService.getProfiles(int, boolean, ...)}。
+     *
+     * <p>{@code LauncherSettings}、{@code UserCache}、{@code UserManagerState} 这几个
+     * launcher 侧的用户枚举入口都走它（{@code UserManager.getProfiles()}），而
+     * {@code getProfileIds} 只是同一份数据的另一个公共方法。只拦后者会漏掉直接调前者的
+     * 桌面 —— 表现为新空间一建好，桌面照样按「多了个 profile」重载 workspace。
+     *
+     * <p>同样只在调用者是桌面时过滤，返回值是 {@code List<UserInfo>}。
+     */
+    private int hookGetProfiles(ClassLoader cl) {
+        Class<?> ums;
+        try {
+            ums = Class.forName(UMS, false, cl);
+        } catch (Throwable t) {
+            return 0;
+        }
+        int n = 0;
+        for (Method m : ums.getDeclaredMethods()) {
+            if (!"getProfiles".equals(m.getName())) {
+                continue;
+            }
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length < 1 || pt[0] != int.class) {
+                continue;
+            }
+            if (!java.util.List.class.isAssignableFrom(m.getReturnType())) {
+                continue;
+            }
+            try {
+                m.setAccessible(true);
+                try {
+                    xp.deoptimize(m);
+                } catch (Throwable ignored) {
+                }
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (!HookMain.propOn(LauncherAppsHook.PROP_ENABLE)) {
+                                return chain.proceed();
+                            }
+                            Object r = chain.proceed();
+                            if (!(r instanceof java.util.List)) {
+                                return r;
+                            }
+                            if (!fromLauncher(chain.getThisObject())) {
+                                return r;
+                            }
+                            android.content.Context ctx = null;
+                            try {
+                                ctx = contextOf(chain.getThisObject());
+                            } catch (Throwable ignored) {
+                            }
+                            java.util.List<?> in = (java.util.List<?>) r;
+                            java.util.ArrayList<Object> out =
+                                    new java.util.ArrayList<Object>(in.size());
+                            int dropped = 0;
+                            for (Object o : in) {
+                                int uid = userInfoId(o);
+                                if (uid > 0 && WmVisibleHook.ours(uid, ctx)) {
+                                    dropped++;
+                                    continue;
+                                }
+                                out.add(o);
+                            }
+                            if (dropped == 0) {
+                                return r;
+                            }
+                            int k = HITS.incrementAndGet();
+                            HookMain.mark(PROP_HITS, String.valueOf(k));
+                            HookMain.mark(PROP_LAST, in.size() + "->" + out.size());
+                            Log.i(TAG, "lp: getProfiles " + in.size() + " -> " + out.size());
+                            return out;
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, "lp getProfiles hook failed: " + m + " " + t);
+            }
+        }
+        return n;
+    }
+
+    /**
+     * {@code UserManagerService.getUsers(boolean)} —— launcher 枚举「所有用户」的入口。
+     *
+     * <p>新建空间后桌面要给它铺默认图标时，先在这里拿到用户列表。{@code getProfiles}
+     * 只覆盖「同一 profile 组」，而 {@code getUsers} 是更靠上的全量枚举；两条都要过滤，
+     * 否则某条路径漏掉就会给我们的空间建一屏默认图标。
+     */
+    private int hookGetUsers(ClassLoader cl) {
+        Class<?> ums;
+        try {
+            ums = Class.forName(UMS, false, cl);
+        } catch (Throwable t) {
+            return 0;
+        }
+        int n = 0;
+        for (Method m : ums.getDeclaredMethods()) {
+            if (!"getUsers".equals(m.getName())) {
+                continue;
+            }
+            if (!java.util.List.class.isAssignableFrom(m.getReturnType())) {
+                continue;
+            }
+            try {
+                m.setAccessible(true);
+                try {
+                    xp.deoptimize(m);
+                } catch (Throwable ignored) {
+                }
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (!HookMain.propOn(LauncherAppsHook.PROP_ENABLE)) {
+                                return chain.proceed();
+                            }
+                            Object r = chain.proceed();
+                            if (!(r instanceof java.util.List)) {
+                                return r;
+                            }
+                            if (!fromLauncher(chain.getThisObject())) {
+                                return r;
+                            }
+                            android.content.Context ctx = null;
+                            try {
+                                ctx = contextOf(chain.getThisObject());
+                            } catch (Throwable ignored) {
+                            }
+                            java.util.List<?> in = (java.util.List<?>) r;
+                            java.util.ArrayList<Object> out =
+                                    new java.util.ArrayList<Object>(in.size());
+                            int dropped = 0;
+                            for (Object o : in) {
+                                int uid = userInfoId(o);
+                                if (uid > 0 && WmVisibleHook.ours(uid, ctx)) {
+                                    dropped++;
+                                    continue;
+                                }
+                                out.add(o);
+                            }
+                            if (dropped == 0) {
+                                return r;
+                            }
+                            int k = HITS.incrementAndGet();
+                            HookMain.mark(PROP_HITS, String.valueOf(k));
+                            HookMain.mark(PROP_LAST, in.size() + "->" + out.size());
+                            Log.i(TAG, "lp: getUsers " + in.size() + " -> " + out.size());
+                            return out;
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, "lp getUsers hook failed: " + m + " " + t);
+            }
+        }
+        return n;
+    }
+
+    /** UserInfo 的 id 字段是 public，直接读；拿不到就放行。 */
+    private static int userInfoId(Object o) {
+        try {
+            Field f = o.getClass().getField("id");
+            return f.getInt(o);
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     /** 当前 Binder 调用者是不是桌面 */

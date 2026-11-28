@@ -5,7 +5,11 @@
 # 用法：bash app-hook/build.sh [版本号] [versionCode]
 #   bash app-hook/build.sh              → 1.0.0 / 100
 #   bash app-hook/build.sh 1.0.1 101
-# 产物：dist/CubCloneHook-<版本>.apk
+# 产物：build/hook-apk/CubCloneHook-<版本>.apk（构建中间件，不是交付物）
+#
+# 插件不单独发布：它只在主应用「Root 功能 → 重新安装解锁模块」时从 assets 内嵌的那份装。
+# 所以这里不往 dist/ 放东西 —— dist/ 只留主应用 APK。需要单独拿插件包做临时测试时，
+# 从 build/hook-apk/ 取即可。
 #
 # 注意：这个包的版本号与主应用**无关**，它是独立发布的模块。
 # 主应用只在 assets 里内嵌这一份产物；模块不更新时主应用发版不用重出它。
@@ -22,7 +26,7 @@ export JAVA_HOME
 VER="${1:-1.0.0}"
 CODE="${2:-100}"
 OUT=../build/hook
-DIST=../dist
+DIST=../build/hook-apk
 
 [ -f "$AJ" ] || { echo "缺 android.jar: $AJ"; exit 1; }
 [ -f "libs/api-102.jar" ] || { echo "缺编译桩 libs/api-102.jar"; exit 1; }

@@ -30,13 +30,14 @@ cp -r assets/. "$OUT/assets/"
 cp -f "$JAR" "$OUT/assets/cubclone.jar"
 
 # 解锁模块（LSPosed APK）内嵌进主包，Root 功能页点「安装解锁模块」时直接 pm install。
-# 模块与主应用版本解耦：dist/ 下取最新的那个，模块没更新时主应用发版不用重出它。
-HOOK_APK=$(ls -t ../dist/CubCloneHook-*.apk 2>/dev/null | head -1)
+# 模块不单独发布，只在应用内重装；构建中间件在 build/hook-apk/（app-hook/build.sh 的输出），
+# dist/ 只放主应用 APK。
+HOOK_APK=$(ls -t ../build/hook-apk/CubCloneHook-*.apk 2>/dev/null | head -1)
 if [ -n "$HOOK_APK" ]; then
   cp -f "$HOOK_APK" "$OUT/assets/CubCloneHook.apk"
   echo "    内嵌模块：$(basename "$HOOK_APK")"
 else
-  echo "    ⚠ 没有 dist/CubCloneHook-*.apk，解锁数量上限功能在本包里不可用"
+  echo "    ⚠ 没有 build/hook-apk/CubCloneHook-*.apk，本包不含解锁模块（先跑 app-hook/build.sh）"
 fi
 
 if [ "$ABI" != universal ]; then

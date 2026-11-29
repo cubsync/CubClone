@@ -65,9 +65,14 @@ final class LauncherAddHook {
         int prov = hookProvision(cl, "com.android.launcher3.OplusLauncherModel");
         int lost = hookViewLost(cl);
         int uc = hookUserCache(cl);
-        int n = pc + add + task + prov + lost + uc;
+        int addws = hookAddWorkspaceItems(cl);
+        int bulk = hookBulkBatch(cl);
+        int ins = hookProviderInsert(cl);
+        int wp = hookWriteProbe(cl);
+        int n = pc + add + task + prov + lost + uc + addws + bulk + ins + wp;
         mark(PROP_POINTS, "pc" + pc + ",add" + add + ",task" + task + ",prov" + prov
-                + ",lost" + lost + ",uc" + uc + ",on" + (enabled() ? 1 : 0));
+                + ",lost" + lost + ",uc" + uc + ",addws" + addws + ",bulk" + bulk + ",ins" + ins
+                + ",wp" + wp + ",on" + (enabled() ? 1 : 0));
         Log.i(TAG, "launcher guard: " + getProp(PROP_POINTS));
         return n;
     }
@@ -234,13 +239,9 @@ final class LauncherAddHook {
                                 return chain.proceed();
                             }
                             hit("lostcheck", name, 0);
-                            if (rt == boolean.class) {
-                                return Boolean.FALSE;
-                            }
-                            if (rt == int.class) {
-                                return Integer.valueOf(0);
-                            }
-                            return null;
+                            // 只打点：真正的拦截在批量写库那一层（hookBulkBatch），
+                            // 不再整体禁掉自愈，避免误伤用户自己的桌面整理。
+                            return chain.proceed();
                         });
                 n++;
             } catch (Throwable t) {
@@ -328,7 +329,8 @@ final class LauncherAddHook {
                                     int uid = uidOf(u);
                                     if (ours(uid)) {
                                         hit("userschanged", String.valueOf(uid), uid);
-                                        return null;
+                                        // 只打点：桌面正常处理用户变化，不再整体拦掉 reload。
+                                        // 补图标已改在批量写库那一层逐条丢弃（hookBulkBatch）。
                                     }
                                 }
                             } catch (Throwable ignored) {
@@ -341,6 +343,308 @@ final class LauncherAddHook {
             }
         }
         return n;
+    }
+
+    /**
+     * 批量加图标的行为入口：{@code LauncherModel.addAndBindAddedWorkspaceItems(List)}。
+     *
+     * <p>这是「把一批应用加到工作区」这个动作本身（{@code LauncherModel.java:341/903}
+     * → {@code OplusAddWorkspaceItemsTask} → {@code FindSpaceHelper.findSpaceForItems}
+     * → 写库），参数就是这一批的规模。拦它不影响用户变化处理、不影响补丢失图标自愈、
+     * 不影响用户自己整理桌面。
+     *
+     * <p>当前阶段只打点：确认建空间补图标是否真的走这条路、一次多少条。
+     */
+    private int hookAddWorkspaceItems(ClassLoader cl) {
+        Class<?> c;
+        try {
+            c = Class.forName("com.android.launcher3.LauncherModel", false, cl);
+        } catch (Throwable t) {
+            return 0;
+        }
+        int n = 0;
+        for (Method m : c.getDeclaredMethods()) {
+            if (!"addAndBindAddedWorkspaceItems".equals(m.getName())) {
+                continue;
+            }
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length < 1 || !java.util.List.class.isAssignableFrom(pt[0])) {
+                continue;
+            }
+            try {
+                m.setAccessible(true);
+                deopt(m);
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (!enabled()) {
+                                return chain.proceed();
+                            }
+                            int size = -1;
+                            try {
+                                Object list = chain.getArg(0);
+                                if (list instanceof java.util.List) {
+                                    size = ((java.util.List<?>) list).size();
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            hit("addws", "n" + size, 0);
+                            return chain.proceed();
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, "addws hook failed: " + m + " " + t);
+            }
+        }
+        return n;
+    }
+
+    /** 一次批量写库的标记：只在这批调用期间、同一线程内有效。 */
+    private static final ThreadLocal<Boolean> BULK = new ThreadLocal<Boolean>();
+
+    /**
+     * 建号补图标真正走的那条路：{@code OplusLauncherDbUtils.applyBatch(Context, ArrayList)}。
+     *
+     * <p>实测（OP12，2026-11-29）：建空间那一刻被调用 **1 次、48 条**，桌面库随即多 48 条
+     * （46 条主空间应用图标 + 2 条新空间自己的分身图标）。而
+     * {@code LauncherModel.addAndBindAddedWorkspaceItems} 一次都没被调用，
+     * {@code bulkInsert} 也没用到 —— 所以「批量加图标」这个方法不是入口，
+     * 真正的入口是这批写库操作本身。
+     *
+     * <p>不整批丢：那 2 条分身图标属于另一个功能，必须保留。这里只给这批打标记，
+     * 落到 {@link #hookProviderInsert} 时逐条按 profileId 判。
+     *
+     * <p>只在「这批 >= 20 条」且「设备上有自建空间」时打标记，用户日常整理桌面
+     * （一次几条）不会被标记。
+     */
+    private int hookBulkBatch(ClassLoader cl) {
+        Class<?> c;
+        try {
+            c = Class.forName("com.android.common.util.OplusLauncherDbUtils", false, cl);
+        } catch (Throwable t) {
+            return 0;
+        }
+        int n = 0;
+        for (Method m : c.getDeclaredMethods()) {
+            if (!"applyBatch".equals(m.getName())) {
+                continue;
+            }
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length != 2 || !java.util.List.class.isAssignableFrom(pt[1])) {
+                continue;
+            }
+            try {
+                m.setAccessible(true);
+                deopt(m);
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (!enabled() || !hasSpace()) {
+                                return chain.proceed();
+                            }
+                            int size = 0;
+                            try {
+                                Object o = chain.getArg(1);
+                                if (o instanceof java.util.List) {
+                                    size = ((java.util.List<?>) o).size();
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            if (size < 20) {
+                                return chain.proceed();
+                            }
+                            probe("bulk", size);
+                            BULK.set(Boolean.TRUE);
+                            try {
+                                return chain.proceed();
+                            } finally {
+                                BULK.remove();
+                            }
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, "bulk hook failed: " + m + " " + t);
+            }
+        }
+        return n;
+    }
+
+    /**
+     * 批量写库期间，丢弃「写主空间」的单条 insert。
+     *
+     * <p>桌面写库时如果调用方没显式给 profileId，就落到表默认值 0（主空间）；
+     * 新空间自己的图标显式带 profileId=10 之类。所以判据是
+     * {@code profileId == null || profileId == 0} 就丢，其余放行。
+     *
+     * <p>不真正插入但要返回一个非空 Uri：{@code ContentProviderResult(Uri)} 不接受 null，
+     * 返回原 Uri 让这批事务正常走完。
+     */
+    private int hookProviderInsert(ClassLoader cl) {
+        Class<?> c;
+        try {
+            c = Class.forName("com.android.launcher3.LauncherProvider", false, cl);
+        } catch (Throwable t) {
+            return 0;
+        }
+        int n = 0;
+        for (Method m : c.getDeclaredMethods()) {
+            if (!"insert".equals(m.getName())) {
+                continue;
+            }
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length != 2 || pt[0] != android.net.Uri.class
+                    || pt[1] != android.content.ContentValues.class) {
+                continue;
+            }
+            try {
+                m.setAccessible(true);
+                deopt(m);
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (BULK.get() == null) {
+                                return chain.proceed();
+                            }
+                            Integer pid = null;
+                            try {
+                                Object cv = chain.getArg(1);
+                                if (cv instanceof android.content.ContentValues) {
+                                    pid = ((android.content.ContentValues) cv).getAsInteger("profileId");
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            if (pid == null || pid.intValue() == 0) {
+                                hit("dbmain", pid == null ? "p0" : "p" + pid, 0);
+                                return chain.getArg(0);
+                            }
+                            return chain.proceed();
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, "insert hook failed: " + m + " " + t);
+            }
+        }
+        return n;
+    }
+
+    /**
+     * 写库取证：记录批量写库的规模，只观察不拦截。
+     *
+     * <p>定位「建空间补 46 条图标」到底从哪个方法进库。每个点位一个属性
+     * {@code sys.cubclone.hook.lw.<flag>}，值 {@code 次数:最后规模}。
+     * 单条调用（size=1）不记，避免用户日常操作把属性刷满。
+     */
+    private int hookWriteProbe(ClassLoader cl) {
+        int n = 0;
+        n += hookSize(cl, "com.android.common.util.OplusLauncherDbUtils", "applyBatch", 2, "o3");
+        n += hookSize(cl, "com.android.launcher3.LauncherProvider", "applyBatch", 0, "pa");
+        n += hookSize(cl, "com.android.launcher3.LauncherProvider", "bulkInsert", 1, "bi");
+        return n;
+    }
+
+    private int hookSize(ClassLoader cl, String cls, String name, int argIdx, String flag) {
+        Class<?> c;
+        try {
+            c = Class.forName(cls, false, cl);
+        } catch (Throwable t) {
+            return 0;
+        }
+        int n = 0;
+        for (Method m : c.getDeclaredMethods()) {
+            if (!name.equals(m.getName())) {
+                continue;
+            }
+            Class<?>[] pt = m.getParameterTypes();
+            if (argIdx >= pt.length) {
+                continue;
+            }
+            Class<?> a = pt[argIdx];
+            if (!java.util.List.class.isAssignableFrom(a) && !a.isArray()) {
+                continue;
+            }
+            try {
+                m.setAccessible(true);
+                deopt(m);
+                final int idx = argIdx;
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            try {
+                                Object o = chain.getArg(idx);
+                                int size = 0;
+                                if (o instanceof java.util.List) {
+                                    size = ((java.util.List<?>) o).size();
+                                } else if (o instanceof Object[]) {
+                                    size = ((Object[]) o).length;
+                                }
+                                if (size >= 2) {
+                                    probe(flag, size);
+                                    if ("o2".equals(flag) && o instanceof java.util.List) {
+                                        probeProfile((java.util.List<?>) o);
+                                    }
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            return chain.proceed();
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, "probe hook failed: " + flag + " " + m + " " + t);
+            }
+        }
+        return n;
+    }
+
+    /** 统计一批写库操作按 profileId 的分布，用来判断这批到底写的是哪个用户的桌面。 */
+    private static void probeProfile(java.util.List<?> ops) {
+        try {
+            java.util.TreeMap<Integer, Integer> m = new java.util.TreeMap<Integer, Integer>();
+            for (Object op : ops) {
+                Integer pid = profileIdOf(op);
+                int k = pid == null ? -1 : pid.intValue();
+                Integer c = m.get(Integer.valueOf(k));
+                m.put(Integer.valueOf(k), Integer.valueOf(c == null ? 1 : c.intValue() + 1));
+            }
+            StringBuilder sb = new StringBuilder();
+            for (java.util.Map.Entry<Integer, Integer> e : m.entrySet()) {
+                if (sb.length() > 0) {
+                    sb.append(',');
+                }
+                sb.append(e.getKey().intValue()).append(':').append(e.getValue().intValue());
+            }
+            mark("sys.cubclone.hook.lw.pd", sb.toString());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Integer profileIdOf(Object op) {
+        try {
+            Field f = op.getClass().getDeclaredField("mValues");
+            f.setAccessible(true);
+            Object v = f.get(op);
+            if (v instanceof android.content.ContentValues) {
+                return ((android.content.ContentValues) v).getAsInteger("profileId");
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static void probe(String flag, int size) {
+        try {
+            String key = "sys.cubclone.hook.lw." + flag;
+            String v = getProp(key);
+            int cnt = 0;
+            int i = v.indexOf(':');
+            if (i > 0) {
+                try {
+                    cnt = Integer.parseInt(v.substring(0, i));
+                } catch (Throwable ignored) {
+                }
+            }
+            mark(key, (cnt + 1) + ":" + size);
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 参数里带 UserHandle 的方法：统一挂「属于我们空间就整体不执行」。 */

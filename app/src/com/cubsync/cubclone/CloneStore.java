@@ -1211,10 +1211,6 @@ public final class CloneStore {
             if (pruneSys(c)) {                  // 总开关：关掉＝禁用清单和隐藏清单都不执行
                 applyDisableList(c, uid);
                 applyHideList(c);
-                // 不装清单放最后：ColorOS 建 profile 时会强制装 Play 商店这类包，
-                // 而 applyDisableList 又可能把它「先装回去再禁用」。最后统一
-                // pm uninstall --user 把安装记录摘掉，结果才是「没装」而不是「装好禁用」。
-                applyUninstallList(c, uid);
             }
         } catch (Throwable ignored) {
         }
@@ -1247,24 +1243,6 @@ public final class CloneStore {
                     .append(uid).append(" secure user_setup_complete 1; ");
         }
         if (sb.length() > 0) Shell.exec(sb.toString());
-    }
-
-    /**
-     * 不装清单：把安装记录从该用户摘掉（{@code pm uninstall --user}），不是禁用。
-     *
-     * <p>和 {@link #applyDisableList} 的区别：那边是「装了但不给用」，这边是「压根没有」。
-     * 建号时已经通过 {@code disallowedPackages} 排除过一轮，这里兜的是系统强制安装
-     * （ColorOS 建 profile 会给 Play 商店装上）以及禁用清单把它装回来的情况。
-     */
-    static void applyUninstallList(Context c, int uid) {
-        Set<String> ul = extraUninstall(c);
-        if (ul.isEmpty() || !Launcher.safe(uid)) return;
-        StringBuilder sb = new StringBuilder();
-        for (String p : ul) {
-            sb.append("pm uninstall --user ").append(uid).append(' ').append(p)
-                    .append(" >/dev/null 2>&1; ");
-        }
-        Shell.exec(sb.toString());
     }
 
     /**

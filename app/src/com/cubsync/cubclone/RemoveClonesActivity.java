@@ -50,6 +50,8 @@ public class RemoveClonesActivity extends Activity {
         boolean on;
         /** 主身份里是系统应用 */
         boolean sys;
+        /** 该空间里没有桌面入口（没有 LAUNCHER Activity） */
+        boolean noIcon;
         /** 该空间里被 pm disable-user 停用了 */
         boolean disabled;
 
@@ -68,6 +70,8 @@ public class RemoveClonesActivity extends Activity {
     /** 分类筛选：默认只看用户应用；系统分身应用要自己勾出来 */
     private boolean showUser = true;
     private boolean showSys = false;
+    /** 没有桌面入口的应用（服务类、组件类），默认不勾 */
+    private boolean showNoIcon = false;
 
     private ListView list;
     private TextView empty;
@@ -191,6 +195,7 @@ public class RemoveClonesActivity extends Activity {
         // 应用类型筛选：和「全部空间」同一套用法，点开多选；默认只看用户应用
         showUser = sp().getBoolean("rc_show_user", true);
         showSys = sp().getBoolean("rc_show_sys", false);
+        showNoIcon = sp().getBoolean("rc_show_noicon", false);
         typeFilter = new TextView(this);
         typeFilter.setTextSize(13);
         typeFilter.setTextColor(sec);
@@ -341,12 +346,15 @@ public class RemoveClonesActivity extends Activity {
                 for (Integer u : usable) {
                     Set<String> want = installedOf(u.intValue(), false);
                     Set<String> off = disabledOf(u.intValue());
+                    Set<String> icons = iconPkgsOf(u.intValue());
                     for (String p : want) {
                         if ("com.cubsync.cubclone".equals(p)) continue;
                         Row r = new Row(p, u.intValue(), labelOf(p),
                                 RemoveClonesActivity.spaceName(RemoveClonesActivity.this, u.intValue()));
                         r.sys = sysSet.contains(p);
                         r.disabled = off.contains(p);
+                        // 判不了（查询失败）就当有图标，宁可少归一类也不把应用藏进「非图标」
+                        r.noIcon = icons != null && !icons.contains(p);
                         rows.add(r);
                     }
                 }
@@ -400,6 +408,28 @@ public class RemoveClonesActivity extends Activity {
             if (t.startsWith("package:")) s.add(t.substring(8));
         }
         return s;
+    }
+
+    /**
+     * 某空间里有桌面入口的包（一个空间一条命令）。
+     * 返回 null 表示查不到——调用方按「有图标」处理，宁可少归一类也不把应用藏起来。
+     */
+    private Set<String> iconPkgsOf(int uid) {
+        Set<String> s = new HashSet<String>();
+        String out = Shell.exec("cmd package query-activities --user " + uid
+                + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER");
+        boolean any = false;
+        for (String line : out.split("\n")) {
+            int i = line.indexOf("packageName=");
+            if (i < 0) continue;
+            int j = line.indexOf(' ', i);
+            String p = (j > 0 ? line.substring(i + 12, j) : line.substring(i + 12)).trim();
+            if (!p.isEmpty()) {
+                s.add(p);
+                any = true;
+            }
+        }
+        return any ? s : null;
     }
 
     /** 某空间里被停用的包：pm list packages -d --user U */
@@ -672,10 +702,11 @@ public class RemoveClonesActivity extends Activity {
                 .show();
     }
 
-    /** 应用类型：和空间筛选一样多选，默认只勾用户应用 */
+    /** 应用类型：和空间筛选一样多选，默认只勾用户应用（没有桌面入口的不算） */
     private void pickType() {
-        final String[] items = {getString(R.string.rc_cat_user), getString(R.string.rc_cat_sys)};
-        final boolean[] checked = {showUser, showSys};
+        final String[] items = {getString(R.string.rc_cat_user), getString(R.string.rc_cat_sys),
+                getString(R.string.rc_cat_noicon)};
+        final boolean[] checked = {showUser, showSys, showNoIcon};
         Theme.dialog(this)
                 .setTitle(R.string.rc_type_title)
                 .setMultiChoiceItems(items, checked, new DialogInterface.OnMultiChoiceClickListener() {
@@ -687,17 +718,22 @@ public class RemoveClonesActivity extends Activity {
                     public void onClick(DialogInterface d, int w) {
                         showUser = checked[0];
                         showSys = checked[1];
+                        showNoIcon = checked[2];
                         sp().edit().putBoolean("rc_show_user", showUser)
-                                .putBoolean("rc_show_sys", showSys).apply();
+                                .putBoolean("rc_show_sys", showSys)
+                                .putBoolean("rc_show_noicon", showNoIcon).apply();
                         refresh();
                     }
                 })
-                .setNeutralButton(R.string.rc_filter_reset, new DialogInterface.OnClickListener() {
+                .setNeutralButton(R.string.rc_type_default, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
+                        // 「默认」＝只看用户应用，和第一次进这页时一致
                         showUser = true;
                         showSys = false;
+                        showNoIcon = false;
                         sp().edit().putBoolean("rc_show_user", true)
-                                .putBoolean("rc_show_sys", false).apply();
+                                .putBoolean("rc_show_sys", false)
+                                .putBoolean("rc_show_noicon", false).apply();
                         refresh();
                     }
                 })
@@ -718,17 +754,21 @@ public class RemoveClonesActivity extends Activity {
         sb.append(" ▾");
         filter.setText(sb.toString());
         filter.setTextColor(accent);
-        typeFilter.setText((showUser && showSys ? getString(R.string.rc_type_all)
-                : showUser ? getString(R.string.rc_cat_user)
-                : showSys ? getString(R.string.rc_cat_sys)
-                : getString(R.string.rc_type_none)) + " ▾");
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        if (showUser) names.add(getString(R.string.rc_cat_user));
+        if (showSys) names.add(getString(R.string.rc_cat_sys));
+        if (showNoIcon) names.add(getString(R.string.rc_cat_noicon));
+        typeFilter.setText((names.size() == 3 ? getString(R.string.rc_type_all)
+                : names.isEmpty() ? getString(R.string.rc_type_none)
+                : android.text.TextUtils.join("、", names)) + " ▾");
         typeFilter.setTextColor(accent);
         renderSort();
     }
 
     // ── 列表 ────────────────────────────────────────────────────────
-    /** 这一行是否在当前勾选的分类里（默认只有用户应用） */
+    /** 这一行是否在当前勾选的分类里（默认只有用户应用；没有桌面入口的单独一类） */
     private boolean inCategory(Row r) {
+        if (r.noIcon) return showNoIcon;
         return r.sys ? showSys : showUser;
     }
 
@@ -768,7 +808,8 @@ public class RemoveClonesActivity extends Activity {
         title.setText(loading ? getString(R.string.rc_loading)
                 : getString(R.string.rc_title_count, shown.size(), sel));
         empty.setVisibility(shown.isEmpty() && !loading ? View.VISIBLE : View.GONE);
-        empty.setText(!showUser && !showSys ? R.string.rc_cat_none : R.string.rc_empty);
+        empty.setText(!showUser && !showSys && !showNoIcon
+                ? R.string.rc_cat_none : R.string.rc_empty);
         renderFilter();
         adapter.notifyDataSetChanged();
     }

@@ -374,6 +374,8 @@
     <string name="rc_cat_none">至少勾选「用户应用」或「系统应用」</string>
     <string name="rc_cat_sys">系统应用</string>
     <string name="rc_cat_user">用户应用</string>
+    <string name="rc_cat_noicon">非图标应用</string>
+    <string name="rc_type_default">默认</string>
     <string name="rc_act_backup_n">备份 %1$d</string>
     <string name="rc_act_enable_n">启用 %1$d</string>
     <string name="rc_act_disable_n">禁用 %1$d</string>

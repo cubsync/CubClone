@@ -373,6 +373,8 @@ Owner data is not touched.</string>
     <string name="rc_cat_none">Tick User apps or System apps</string>
     <string name="rc_cat_sys">System apps</string>
     <string name="rc_cat_user">User apps</string>
+    <string name="rc_cat_noicon">No-icon apps</string>
+    <string name="rc_type_default">Default</string>
     <string name="rc_act_backup_n">Back up %1$d</string>
     <string name="rc_act_enable_n">Enable %1$d</string>
     <string name="rc_act_disable_n">Disable %1$d</string>

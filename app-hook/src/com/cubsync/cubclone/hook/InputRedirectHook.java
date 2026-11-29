@@ -55,6 +55,7 @@ final class InputRedirectHook {
         hookCurrentProfile(cl);
         hookImeQueries(cl);
         hookPackageCheck(cl);
+        hookSecureSettings(cl);
         Class<?> c;
         try {
             c = Class.forName(CONTEXT_IMPL, false, cl);
@@ -243,6 +244,65 @@ final class InputRedirectHook {
     }
 
     private static final String IMS = "com.android.server.inputmethod.InputMethodManagerService";
+
+    /**
+     * 第五道闸：用户设置的读取。
+     *
+     * <p>空间里卸载输入法时，IMS 走 {@code setInputMethodEnabledLocked(id, false, 空间用户)}，
+     * 把这个 id 从空间的 {@code enabled_input_methods} 里删掉；删到最后一项又没有可选的默认，
+     * 直接把当前输入法清空。之后空间设置里一个输入法都不剩——即使查询被重定向到主用户，
+     * 也没有「当前输入法」可绑，表现就是点输入框不弹键盘。
+     *
+     * <p>新建空间没有这个问题，是因为建号时把主空间那套设置写进了空间，而“卸载输入法”这个
+     * 事件之后才会触发上面的剔除。
+     *
+     * <p>所以把空间用户的设置读取整体改到主用户：{@code enabled_input_methods} /
+     * {@code default_input_method} 永远读主空间那一套。写回仍落在空间自己，不污染主空间。
+     */
+    private void hookSecureSettings(ClassLoader cl) {
+        String key = "sys.cubclone.hook.ime.set";
+        Class<?> c;
+        try {
+            c = Class.forName("com.android.server.inputmethod.SecureSettingsWrapper", false, cl);
+        } catch (Throwable t) {
+            HookMain.mark(key, "no-class");
+            return;
+        }
+        int n = 0;
+        for (Method m : c.getDeclaredMethods()) {
+            String name = m.getName();
+            if (!"getString".equals(name) && !"getInt".equals(name)) continue;
+            Class<?>[] p = m.getParameterTypes();
+            // getString(String key, String def, int userId) / getInt(String key, int def, int userId)
+            if (p.length != 3 || p[0] != String.class || p[2] != int.class) continue;
+            try {
+                m.setAccessible(true);
+                try {
+                    xp.deoptimize(m);
+                } catch (Throwable ignored) {
+                }
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (!HookMain.flagOn(HookMain.P_IME)) return chain.proceed();
+                            Object[] a = chain.getArgs().toArray();
+                            Object u = a[2];
+                            if (!(u instanceof Integer)) return chain.proceed();
+                            int uid = ((Integer) u).intValue();
+                            if (!WmVisibleHook.ours(uid)) return chain.proceed();
+                            a[2] = Integer.valueOf(0);
+                            HookMain.mark(key, "user0:" + m.getName());
+                            HookMain.mark(PROP_HITS, String.valueOf(HITS.incrementAndGet()));
+                            return chain.proceed(a);
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, "ime settings hook failed on " + name + ": " + t);
+            }
+        }
+        HookMain.mark(key, n > 0 ? "hooked:" + n : "fail");
+        Log.i(TAG, "ime settings hooked: " + n);
+    }
 
     /**
      * 第四道闸：{@code InputMethodUtils.checkIfPackageBelongsToUid(AppOpsManager, uid, pkg)}。

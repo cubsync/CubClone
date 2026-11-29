@@ -260,11 +260,18 @@ public final class HookMain extends XposedModule {
         } catch (Throwable t) {
             Log.w(TAG, "file picker hook failed: " + t);
         }
+        // 相机共享：空间里的应用用主空间相机（与输入法共用「必要应用共享主应用」开关）
+        int cam = 0;
+        try {
+            cam = new CameraShareHook(this).apply(cl);
+        } catch (Throwable t) {
+            Log.w(TAG, "camera share hook failed: " + t);
+        }
         // 「禁止补桌面图标」的钩子装在桌面进程里（见 onPackageLoaded）：
         // system_server 的 classloader 里没有 launcher 的类，这里不装。
         mark(PROP_APPLY, "ctor=" + ctors + ",m=" + methods + ",i=" + install
                 + ",u=" + cap + ",f=" + flyme + ",w=" + wm + ",l=" + lock + ",lp=" + lp
-                + ",la=" + la + ",ime=" + ime + ",pick=" + pick);
+                + ",la=" + la + ",ime=" + ime + ",pick=" + pick + ",cam=" + cam);
         if (ctors > 0 || methods > 0) {
             mark(PROP, "1");
         }

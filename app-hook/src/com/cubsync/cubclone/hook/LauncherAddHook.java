@@ -63,9 +63,11 @@ final class LauncherAddHook {
         int task = hookPackageTask(cl, "com.android.launcher3.model.OplusPackageUpdatedTask");
         task += hookPackageTask(cl, "com.android.launcher3.model.PackageUpdatedTask");
         int prov = hookProvision(cl, "com.android.launcher3.OplusLauncherModel");
-        int n = pc + add + task + prov;
+        int lost = hookViewLost(cl);
+        int uc = hookUserCache(cl);
+        int n = pc + add + task + prov + lost + uc;
         mark(PROP_POINTS, "pc" + pc + ",add" + add + ",task" + task + ",prov" + prov
-                + ",on" + (enabled() ? 1 : 0));
+                + ",lost" + lost + ",uc" + uc + ",on" + (enabled() ? 1 : 0));
         Log.i(TAG, "launcher guard: " + getProp(PROP_POINTS));
         return n;
     }
@@ -188,6 +190,154 @@ final class LauncherAddHook {
                 n++;
             } catch (Throwable t) {
                 Log.w(TAG, "provision hook failed: " + t);
+            }
+        }
+        return n;
+    }
+
+    /**
+     * 桌面「补丢失图标」。
+     *
+     * <p>建号会让用户列表变化，桌面重新加载后调用这两个方法，把「已装但桌面没有记录」
+     * 的应用整批写回主桌面（OP12 实测：19:24:08 同一秒写入 47 条，其中 46 个应用在
+     * 基线库里从未有过桌面记录）。这不是包安装回调，挂 handlePackageChanged 一类入口
+     * 完全拦不到，所以 hits 一直是空。
+     *
+     * <p>只要建过空间，这两条自愈就不再执行 —— 本功能的语义就是「建空间不往桌面补图标」。
+     * 代价是用户自己删掉的图标也不会被自动补回，这是明确的取舍。
+     */
+    private int hookViewLost(ClassLoader cl) {
+        Class<?> c;
+        try {
+            c = Class.forName("com.android.exceptionmonitor.util.ViewLostCheckHelper", false, cl);
+        } catch (Throwable t) {
+            return 0;
+        }
+        int n = 0;
+        for (Method m : c.getDeclaredMethods()) {
+            final String name = m.getName();
+            if (!"detectLostAppsAndRestore".equals(name)
+                    && !"detectLostAppsAndForceReload".equals(name)) {
+                continue;
+            }
+            if (m.getParameterTypes().length > 1) {
+                continue;
+            }
+            final Class<?> rt = m.getReturnType();
+            try {
+                m.setAccessible(true);
+                deopt(m);
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (!enabled() || !hasSpace()) {
+                                return chain.proceed();
+                            }
+                            hit("lostcheck", name, 0);
+                            if (rt == boolean.class) {
+                                return Boolean.FALSE;
+                            }
+                            if (rt == int.class) {
+                                return Integer.valueOf(0);
+                            }
+                            return null;
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, name + " hook failed: " + m + " " + t);
+            }
+        }
+        return n;
+    }
+
+    /**
+     * 设备上有没有自建空间。
+     *
+     * <p>不能只读 {@code persist.sys.cubclone.spaces}：那个属性建号完成后才写，
+     * 而「补图标」发生在建号过程中（实测补图标 19:24:08、属性 19:24:46 才出现），
+     * 只看属性等于当场判 false、直接放行。属性为空时改看系统用户列表。
+     */
+    private static boolean hasSpace() {
+        if (getProp("persist.sys.cubclone.spaces").length() > 0) {
+            return true;
+        }
+        Context ctx = appCtx();
+        if (ctx == null) {
+            return false;
+        }
+        try {
+            android.os.UserManager um = (android.os.UserManager)
+                    ctx.getSystemService(Context.USER_SERVICE);
+            if (um == null) {
+                return false;
+            }
+            for (UserHandle u : um.getUserProfiles()) {
+                int id = uidOf(u);
+                if (id > 0 && id != 999) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /**
+     * 用户列表变化。
+     *
+     * <p>建号会发 {@code PROFILE_ADDED} / {@code USER_ADDED}，桌面在
+     * {@code UserCache.onUsersChanged(Intent)} 里清缓存并通知所有监听者，触发一次全量
+     * reload。reload 把主空间「已装但桌面没有记录」的应用整批写回主桌面（实测 47 条、
+     * 同一秒、container=-100）。补丢失图标那条链（{@code ViewLostCheckHelper}）不在
+     * 这条路上，它的 hits 一直为空即可证明。
+     *
+     * <p>属于我们空间的用户变化，桌面直接不处理：不 reload 就不会往主桌面补图标。
+     * 代价是空间要等桌面下次自己重载才被感知，这是「建空间不动桌面」的必然取舍。
+     */
+    private int hookUserCache(ClassLoader cl) {
+        Class<?> c;
+        try {
+            c = Class.forName("com.android.launcher3.pm.UserCache", false, cl);
+        } catch (Throwable t) {
+            return 0;
+        }
+        int n = 0;
+        for (Method m : c.getDeclaredMethods()) {
+            if (!"onUsersChanged".equals(m.getName())) {
+                continue;
+            }
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length != 1 || pt[0] != android.content.Intent.class) {
+                continue;
+            }
+            try {
+                m.setAccessible(true);
+                deopt(m);
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (!enabled()) {
+                                return chain.proceed();
+                            }
+                            try {
+                                Object intent = chain.getArg(0);
+                                if (intent != null) {
+                                    Object u = intent.getClass()
+                                            .getMethod("getParcelableExtra", String.class)
+                                            .invoke(intent, "android.intent.extra.USER");
+                                    int uid = uidOf(u);
+                                    if (ours(uid)) {
+                                        hit("userschanged", String.valueOf(uid), uid);
+                                        return null;
+                                    }
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            return chain.proceed();
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, "usercache hook failed: " + m + " " + t);
             }
         }
         return n;

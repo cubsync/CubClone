@@ -626,8 +626,8 @@
     <string name="sp_manage">管理</string>
     <string name="sp_view_all">查看全部 %1$d 个空间</string>
     <string name="feature_title">分身功能</string>
-    <string name="feature_ime">输入法</string>
-    <string name="feature_ime_hint">空间里不装输入法，直接用主空间那一个</string>
+    <string name="feature_ime">必要应用共享主应用</string>
+    <string name="feature_ime_hint">输入法、相机共享主应用</string>
     <string name="feature_pick">文件选择器</string>
     <string name="feature_pick_hint">选文件时打开主空间的相册和文件</string>
     <string name="feature_store">共享存储</string>

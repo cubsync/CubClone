@@ -625,8 +625,8 @@ Every time you clone app data, the destination’s existing data is packed here 
     <string name="sp_manage">Manage</string>
     <string name="sp_view_all">View all %1$d spaces</string>
     <string name="feature_title">Space behaviour</string>
-    <string name="feature_ime">Input method</string>
-    <string name="feature_ime_hint">Spaces use the input method of the main space instead of installing their own</string>
+    <string name="feature_ime">Share essential apps</string>
+    <string name="feature_ime_hint">Input method and camera are shared from the main space</string>
     <string name="feature_pick">File picker</string>
     <string name="feature_pick_hint">Picking a file opens photos and files from the main space</string>
     <string name="feature_store">Shared storage</string>

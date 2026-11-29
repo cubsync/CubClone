@@ -58,6 +58,18 @@ final class LauncherProfileHook {
     /** -2 = 尚未解析；-1 = 解析失败；>0 = 桌面 uid */
     private static volatile int homeUid = -2;
 
+    /**
+     * 当前线程是否正在处理一次真实的 binder 事务。
+     *
+     * <p>系统进程内部直接调用 {@code getProfileIds} 时，{@code Binder.getCallingUid()} 读到的是
+     * 这个线程上一次事务留下的值（脏值），可能是桌面。{@code CameraServiceProxy} 就是这样在
+     * 自己的线程里算相机白名单的：一旦被当成桌面过滤，cameraserver 只拿到 {@code [0]}，
+     * 分身里所有应用连相机都被拒（2026-11-29 esp 实测：装本 hook 重启 → Allowed=0；卸掉 → 0,10,11）。
+     *
+     * <p>所以在 {@code onTransact} 里打标记，只有事务内的调用才认 {@code getCallingUid()}。
+     */
+    private static final ThreadLocal<Boolean> IN_TX = new ThreadLocal<Boolean>();
+
     private final XposedInterface xp;
 
     LauncherProfileHook(XposedInterface xp) {
@@ -133,11 +145,43 @@ final class LauncherProfileHook {
             }
         }
         Log.i(TAG, "lp: hooks=" + n);
+        hookTransaction(cl);
         return n;
+    }
+
+    /** 给 onTransact 打「真实事务」标记；没有它就无法区分桌面调用和系统内部调用 */
+    private void hookTransaction(ClassLoader cl) {
+        try {
+            Class<?> stub = Class.forName("android.os.IUserManager$Stub", false, cl);
+            Method ot = stub.getDeclaredMethod("onTransact", int.class,
+                    android.os.Parcel.class, android.os.Parcel.class, int.class);
+            ot.setAccessible(true);
+            try {
+                xp.deoptimize(ot);
+            } catch (Throwable ignored) {
+            }
+            xp.hook(ot)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> {
+                        IN_TX.set(Boolean.TRUE);
+                        try {
+                            return chain.proceed();
+                        } finally {
+                            IN_TX.remove();
+                        }
+                    });
+            Log.i(TAG, "lp: onTransact hooked");
+        } catch (Throwable t) {
+            Log.w(TAG, "lp: onTransact hook failed: " + t);
+        }
     }
 
     /** 当前 Binder 调用者是不是桌面 */
     private static boolean fromLauncher(Object ums) {
+        // 不是真实事务 → 系统进程内部调用（如 CameraServiceProxy 算相机白名单），一律不拦
+        if (IN_TX.get() == null) {
+            return false;
+        }
         int uid = Binder.getCallingUid();
         int home = homeUid(ums);
         if (home > 0 && uid == home) {

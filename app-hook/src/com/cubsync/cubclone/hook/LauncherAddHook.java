@@ -66,11 +66,12 @@ final class LauncherAddHook {
         int lost = hookViewLost(cl);
         int uc = hookUserCache(cl);
         int addws = hookAddWorkspaceItems(cl);
+        int fs = hookFindSpace(cl);
         int bulk = hookBulkBatch(cl);
         int wp = hookWriteProbe(cl);
-        int n = pc + add + task + prov + lost + uc + addws + bulk + wp;
+        int n = pc + add + task + prov + lost + uc + addws + fs + bulk + wp;
         mark(PROP_POINTS, "pc" + pc + ",add" + add + ",task" + task + ",prov" + prov
-                + ",lost" + lost + ",uc" + uc + ",addws" + addws + ",bulk" + bulk
+                + ",lost" + lost + ",uc" + uc + ",addws" + addws + ",fs" + fs + ",bulk" + bulk
                 + ",wp" + wp + ",on" + (enabled() ? 1 : 0));
         Log.i(TAG, "launcher guard: " + getProp(PROP_POINTS));
         return n;
@@ -399,7 +400,74 @@ final class LauncherAddHook {
     }
 
     /**
-     * 建号补图标真正走的那条路：{@code OplusLauncherDbUtils.applyBatch(Context, ArrayList)}。
+     * 批量加图标真正的源头：{@code FindSpaceHelper.findSpaceForItems(...)}。
+     *
+     * <p>这一步干三件事，顺序固定：①给这批图标分配桌面位置 ②把它们加进
+     * {@code bgDataModel}（桌面 UI 直接读的内存模型）③批量写库。
+     * 只在③拦（applyBatch）挡不住①②：库干净，但内存里位置已被占、原有图标被挤走，
+     * 桌面第二页会整页变样（OP12 实测 2026-11-29）。所以拦在①之前。
+     *
+     * <p>判据仍是纯行为：这批 >= 2 条 + 设备上有自建空间 → 直接返回空列表，
+     * 分配位置、加内存、写库全部不发生。单条（拖一个图标、装一个应用）照常。
+     */
+    private int hookFindSpace(ClassLoader cl) {
+        Class<?> c;
+        try {
+            c = Class.forName("com.android.launcher.model.FindSpaceHelper", false, cl);
+        } catch (Throwable t) {
+            return 0;
+        }
+        int n = 0;
+        for (Method m : c.getDeclaredMethods()) {
+            if (!"findSpaceForItems".equals(m.getName())) {
+                continue;
+            }
+            Class<?>[] pt = m.getParameterTypes();
+            int li = -1;
+            for (int i = 0; i < pt.length; i++) {
+                if (java.util.List.class.isAssignableFrom(pt[i])) {
+                    li = i;
+                    break;
+                }
+            }
+            if (li < 0 || m.getReturnType() != java.util.List.class) {
+                continue;
+            }
+            final int idx = li;
+            try {
+                m.setAccessible(true);
+                deopt(m);
+                xp.hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (!enabled() || !hasSpace()) {
+                                return chain.proceed();
+                            }
+                            int size = 0;
+                            try {
+                                Object o = chain.getArg(idx);
+                                if (o instanceof java.util.List) {
+                                    size = ((java.util.List<?>) o).size();
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            if (size < 2) {
+                                return chain.proceed();
+                            }
+                            probe("findspace", size);
+                            hit("findspace", "n" + size, 0);
+                            return new java.util.ArrayList<Object>();
+                        });
+                n++;
+            } catch (Throwable t) {
+                Log.w(TAG, "findspace hook failed: " + m + " " + t);
+            }
+        }
+        return n;
+    }
+
+    /**
+     * 批量写库的兜底：{@code OplusLauncherDbUtils.applyBatch(Context, ArrayList)}。
      *
      * <p>实测（OP12，2026-11-29）：建空间那一刻被调用 **1 次、48 条**，桌面库随即多 48 条
      * （46 条主空间应用图标 + 2 条新空间自己的分身图标）。而

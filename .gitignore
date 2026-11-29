@@ -44,3 +44,6 @@ tools/sync-apk.sh
 
 # 品牌几何生成脚本：图标几何属品牌资产，不进公开仓
 tools/gen-icon.py
+
+# 测试基线库（含本机桌面应用列表，不入公开仓）
+launcher-255-base.db

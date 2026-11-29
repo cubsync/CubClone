@@ -173,13 +173,26 @@ public final class CloneStore {
         for (Integer u : all) {
             if (marked(u.intValue())) continue;
             Set<String> kept = keptPkgs(appCtx, u.intValue());
-            if (kept != null && !kept.isEmpty()) markOurs(u.intValue());
+            if (kept != null && !kept.isEmpty()) {
+                // 老空间认领：只补归属标记，不清登记表 —— 这张表还要用来算空间里有多少应用
+                synchronized (MARKED) {
+                    MARKED.add(u);
+                }
+                Shell.exec("settings put --user " + u + " secure " + OWNED + " 1");
+            }
         }
     }
 
     static void markOurs(int uid) {
         synchronized (MARKED) {
             MARKED.add(Integer.valueOf(uid));
+        }
+        // 新空间可能复用已删空间的 uid：旧登记表必须作废。
+        // 留着它会让 ensureMarks 把别人的空间认成自己的、spaceHas 误报「已装」。
+        Context c = appCtx;
+        if (c != null) {
+            c.getSharedPreferences("clone", Context.MODE_PRIVATE).edit()
+                    .remove("space_pkgs_" + uid).apply();
         }
         Shell.exec("settings put --user " + uid + " secure " + OWNED + " 1");
         Shell.exec("settings delete --user " + uid + " secure " + OWNED_LEGACY);
@@ -515,10 +528,10 @@ public final class CloneStore {
 
     /** 这个空间里是否已经有这个包：我们的空间看登记表，非自建空间没有登记表，直接问系统 */
     static boolean spaceHas(Context c, int uid, String pkg) {
-        Set<String> kept = keptPkgs(c, uid);
-        if (kept != null) return kept.contains(pkg);
-        ensureMarks();
-        if (isOurs(null, uid)) return false;   // 老的自己空间没登记表：沿用旧口径（当未装，装了也算幂等）
+        // 直接问系统，不信 space_pkgs_<uid>：那张表按 uid 存，空间删掉后 uid 会被复用
+        // （OP12 实测：space_pkgs_11 里留着已删空间的微信/相册/相机，新建空间复用 11 后
+        // 长按「创建到指定空间」直接报「已装」，相册也报「已存在」）。
+        // 清理点挂在删除动作上不可靠：pm remove-user 直接删不经过应用代码。
         return installedIn(uid, pkg);
     }
 

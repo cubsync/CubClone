@@ -415,14 +415,13 @@ public final class CloneStore {
             }
         }
         out.addAll(mustKeep(c));      // WebView + 全部输入法
-        out.addAll(defaultKeep(c));   // GMS / GSF / Vending
         // 解析器（浏览器 / 看图）不进不可取消的底线：ROM 可能把自家助手设成默认，
         // 那会把「识屏」这类跟分身无关的应用钉死。默认装，可在预装清单里取消。
         return out;
     }
 
     /**
-     * 建号时要排除的包 = 主空间全部系统包 − 必需包 − 禁用清单 − 不装清单。
+     * 建号时要排除的包 = 主空间全部包 − 必需包 − 禁用清单 − 不装清单。
      *
      * <p>交给系统的 {@code createProfileForUser(..., disallowedPackages)} 一次生效：
      * 建号那一刻这些包在这个用户里就是「未安装」，不需要建完再一个个禁用。
@@ -434,7 +433,9 @@ public final class CloneStore {
         Set<String> out = new HashSet<String>();
         // 总开关：关掉＝三个清单都不执行，建号就是系统默认行为（全装）
         if (!pruneSys(c)) return out;
-        Set<String> all = systemPkgs();
+        // 用「主空间全部包」而不是「pm -s 系统包」：厂商把自家应用装在 /data、
+        // 不标 FLAG_SYSTEM，pm -s 查不到，新空间就会带一堆第三方形态的自带应用。
+        Set<String> all = allPkgNames();
         if (all.isEmpty()) return out;          // 查不到就传空，退回老行为（不误伤）
         Set<String> keep = essentialPkgs(c);
         keep.addAll(preinstallOn(c));      // 预装清单（默认＝底线＋浏览器/看图，可改）
@@ -728,8 +729,13 @@ public final class CloneStore {
         return out;
     }
 
-    /** 默认保留但可改（Play/GMS）：国内外情况不同，国内非必需；默认保留，用户可加黑名单卸载 */
-    static Set<String> defaultKeep(Context c) {
+    /**
+     * Play / GMS / GSF：**不默认装**，也不进必装底线。
+     *
+     * <p>国内外情况不同，国内非必需；需要的人自己在预装清单里勾选，勾了就按普通预装处理。
+     * 这里只作为可选项清单保留，供界面展示与用户勾选，不参与任何默认集合。
+     */
+    static Set<String> optionalKeep(Context c) {
         Set<String> out = new HashSet<String>();
         out.add("com.google.android.gms");
         out.add("com.google.android.gsf");
@@ -894,7 +900,6 @@ public final class CloneStore {
         // 预装 / 解析器 / 输入法 / Play 一律留着，否则分身里打不了字、点链接没反应
         keep.addAll(preinstallOn(c));
         keep.addAll(mustKeep(c));
-        keep.addAll(defaultKeep(c));   // Play/GMS 默认保留，但可加卸载清单卸载
         StringBuilder kp = new StringBuilder(" ");
         for (String p : keep) kp.append(p).append(' ');
         // 预装（含底线）以「装进去」为准：历史清单里即使有重叠，也不卸、不禁用
@@ -2317,9 +2322,14 @@ public final class CloneStore {
             sb.append(id.intValue());
         }
         final String csv = sb.toString();
-        if (csv.equals(HOOK_SPACES)) return;
-        HOOK_SPACES = csv;
-        HOOK_SYNC.execute(() -> Shell.exec("setprop persist.sys.cubclone.spaces '" + csv + "'"));
+        // 不能只跟内存里的上次值比：属性可能被外部改写/清空（排查时 setprop 过），
+        // 只比内存会让「属性已经空了」这种情况永远修不回来。以设备上的实际值为准。
+        HOOK_SYNC.execute(() -> {
+            String cur = Shell.exec("getprop persist.sys.cubclone.spaces").trim();
+            if (!csv.equals(cur)) {
+                Shell.exec("setprop persist.sys.cubclone.spaces '" + csv + "'");
+            }
+        });
     }
 
     /**

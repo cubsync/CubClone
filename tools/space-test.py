@@ -22,7 +22,7 @@ import sys
 import tempfile
 import time
 
-SERIAL = os.environ.get("CUB_SERIAL", "10.5.9.51:5555")
+SERIAL = os.environ.get("CUB_SERIAL", "")  # 设备地址一律由环境变量给，不入库
 DB_DIR = "/data/user_de/0/com.android.launcher/databases"
 BASE_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "..", "launcher-255-base.db")

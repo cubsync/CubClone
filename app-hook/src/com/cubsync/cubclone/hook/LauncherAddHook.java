@@ -417,8 +417,9 @@ final class LauncherAddHook {
      * </pre>
      * 只拦 insert 会让库干净但桌面照显图标（OP12 实测 2026-11-29），所以必须让整批失败。
      *
-     * <p>只在「这批 >= 20 条」且「设备上有自建空间」时拦：用户日常整理桌面一次几条，
-     * 装一两个应用也就一两条，都低于阈值。
+     * <p>判据只看行为：**一次写 2 条以上**就整批不让写。单条写入（用户拖一个图标、
+     * 装一个应用）照常。空间自己那几条桌面初始化也会被一起拦掉 —— 分身空间不用系统
+     * 桌面，拦掉没有影响。
      */
     private int hookBulkBatch(ClassLoader cl) {
         Class<?> c;
@@ -456,7 +457,7 @@ final class LauncherAddHook {
                                 }
                             } catch (Throwable ignored) {
                             }
-                            if (size < 20) {
+                            if (size < 2) {
                                 return chain.proceed();
                             }
                             probe("bulk", size);
@@ -523,7 +524,7 @@ final class LauncherAddHook {
                                 }
                                 if (size >= 2) {
                                     probe(flag, size);
-                                    if ("o2".equals(flag) && o instanceof java.util.List) {
+                                    if ("o3".equals(flag) && o instanceof java.util.List) {
                                         probeProfile((java.util.List<?>) o);
                                     }
                                 }
@@ -542,21 +543,29 @@ final class LauncherAddHook {
     /** 统计一批写库操作按 profileId 的分布，用来判断这批到底写的是哪个用户的桌面。 */
     private static void probeProfile(java.util.List<?> ops) {
         try {
-            java.util.TreeMap<Integer, Integer> m = new java.util.TreeMap<Integer, Integer>();
-            for (Object op : ops) {
-                Integer pid = profileIdOf(op);
-                int k = pid == null ? -1 : pid.intValue();
-                Integer c = m.get(Integer.valueOf(k));
-                m.put(Integer.valueOf(k), Integer.valueOf(c == null ? 1 : c.intValue() + 1));
-            }
-            StringBuilder sb = new StringBuilder();
-            for (java.util.Map.Entry<Integer, Integer> e : m.entrySet()) {
-                if (sb.length() > 0) {
-                    sb.append(',');
+            Object first = ops.get(0);
+            // 1) 字段名：确认 ContentProviderOperation 里承载 values 的字段到底叫什么
+            StringBuilder fd = new StringBuilder();
+            Field[] fs = first.getClass().getDeclaredFields();
+            for (int i = 0; i < fs.length && i < 6; i++) {
+                if (i > 0) {
+                    fd.append('|');
                 }
-                sb.append(e.getKey().intValue()).append(':').append(e.getValue().intValue());
+                fd.append(fs[i].getName());
             }
-            mark("sys.cubclone.hook.lw.pd", sb.toString());
+            mark("sys.cubclone.hook.lw.fd", fd.toString());
+            // 2) 调用栈：谁发起这批写库
+            StackTraceElement[] st = new Throwable().getStackTrace();
+            StringBuilder sb = new StringBuilder();
+            for (int i = 2; i < st.length && i < 7; i++) {
+                if (sb.length() > 0) {
+                    sb.append('<');
+                }
+                String cn = st[i].getClassName();
+                int p = cn.lastIndexOf('.');
+                sb.append(p > 0 ? cn.substring(p + 1) : cn).append('.').append(st[i].getMethodName());
+            }
+            mark("sys.cubclone.hook.lw.st", sb.toString());
         } catch (Throwable ignored) {
         }
     }

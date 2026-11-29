@@ -102,11 +102,44 @@ public final class HookMain extends XposedModule {
     }
 
     /**
-     * 普通应用进程的入口：只做媒体存储附加组。
+     * 运行时白名单：只有这些包进程里才装「禁止补图标」的钩子。
      *
-     * <p>桌面进程不注入。「建空间不往主空间桌面补图标」全部在 system_server 里解决
-     * （{@link LauncherProfileHook} 拦用户枚举、{@link LauncherAppsHook} 拦用户列表与包回调），
-     * 不碰桌面进程。
+     * <p>注意这和 {@code scope.list} 是两件事：scope.list 是**默认注入范围**，只列已经确认
+     * 有这套私有实现的桌面（ColorOS 系）；这里是**一旦被注入就尝试挂载**的范围，留给用户在
+     * LSPosed 里手动勾选的其它桌面。没被注入的包根本走不到这里，留着不会主动碰别人进程。
+     */
+    private static final String[] LAUNCHERS = {
+            "com.android.launcher",                  // ColorOS / 部分 AOSP 衍生
+            "com.android.launcher3",                 // AOSP / LineageOS
+            "com.android.launcher3u",                // AOSP 测试版
+            "com.oppo.launcher",                     // ColorOS 旧包名
+            "com.coloros.launcher",
+            "com.miui.home",                         // MIUI / HyperOS
+            "com.google.android.apps.nexuslauncher", // Pixel
+            "com.huawei.android.launcher",
+            "com.sec.android.app.launcher",          // One UI
+            "com.meizu.flyme.launcher",
+            "com.bbk.launcher2",                     // vivo
+    };
+
+    private static boolean isLauncher(String pkg) {
+        if (pkg == null) {
+            return false;
+        }
+        for (String k : LAUNCHERS) {
+            if (k.equals(pkg)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 普通应用进程的入口：媒体存储附加组 + 桌面的补图标拦截。
+     *
+     * <p>桌面进程必须注入：ColorOS 桌面在完整重载时按「主空间已装但不在有效页」成批写
+     * 自己的库，写库不经过 system_server 的用户枚举，只能在桌面进程内拦
+     * （{@link LauncherAddHook}）。{@link LauncherProfileHook} 负责用户枚举层，两者互补。
      */
     @Override
     public void onPackageLoaded(PackageLoadedParam param) {
@@ -115,6 +148,14 @@ public final class HookMain extends XposedModule {
             ClassLoader cl = param.getDefaultClassLoader();
             if (cl == null) {
                 return;
+            }
+            if (isLauncher(pkg)) {
+                int lw = new LauncherAddHook(this).apply(cl);
+                Log.i(TAG, "launcher(" + pkg + "): hooks=" + lw);
+                mark("sys.cubclone.hook.lw", String.valueOf(lw));
+                // 桌面进程单独上报自己的版本：只重启桌面时，system_server 那份还是旧值，
+                // 两个属性分开写，界面才能分别说清「哪部分待重启」。
+                mark("sys.cubclone.hook.lw.ver", BuildVer.V);
             }
             if (isMediaProvider(pkg)) {
                 int mh = new MediaUserHook(this).apply(cl);

@@ -1,4 +1,7 @@
 system
+com.android.launcher
+com.oppo.launcher
+com.coloros.launcher
 com.android.providers.media.module
 com.google.android.providers.media.module
 com.android.providers.media

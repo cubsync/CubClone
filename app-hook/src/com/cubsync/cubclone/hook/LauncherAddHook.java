@@ -37,16 +37,11 @@ final class LauncherAddHook {
     static final String PROP_ENABLE = "persist.sys.cubclone.guard";
 
     static final String PROP_HITS = "sys.cubclone.hook.lw.hits";
-    /** 写库层兜底最近一次命中：被丢弃的桌面条目数 @ 表名 */
-    static final String PROP_DB = "sys.cubclone.hook.lw.db";
     static final String PROP_POINTS = "sys.cubclone.hook.lw.pts";
     /** 模块进了桌面进程就写。界面靠它区分「桌面根本没加载插件」和「加载了但类没挂上」。 */
     static final String PROP_ALIVE = "sys.cubclone.hook.lw.alive";
 
     private static final AtomicInteger HITS = new AtomicInteger();
-    /** 只在第一次调用写日志，避免批量铺设时刷爆 logcat */
-    private static final java.util.concurrent.atomic.AtomicBoolean seen =
-            new java.util.concurrent.atomic.AtomicBoolean();
 
     private final XposedInterface xp;
 
@@ -68,120 +63,11 @@ final class LauncherAddHook {
         int task = hookPackageTask(cl, "com.android.launcher3.model.OplusPackageUpdatedTask");
         task += hookPackageTask(cl, "com.android.launcher3.model.PackageUpdatedTask");
         int prov = hookProvision(cl, "com.android.launcher3.OplusLauncherModel");
-        int db = hookDbBatch(cl);
-        int n = pc + add + task + prov + db;
+        int n = pc + add + task + prov;
         mark(PROP_POINTS, "pc" + pc + ",add" + add + ",task" + task + ",prov" + prov
-                + ",db" + db + ",on" + (enabled() ? 1 : 0));
+                + ",on" + (enabled() ? 1 : 0));
         Log.i(TAG, "launcher guard: " + getProp(PROP_POINTS));
         return n;
-    }
-
-    /**
-     * 写库层兜底：桌面把「主空间已装但没上桌面」的应用成批写进库时整批丢弃。
-     *
-     * <p>为什么要有这一层：ColorOS 桌面在部分机型/版本上不经过包变更的四个身份入口
-     * （实测计数零命中，库仍被写入 46 条），只能在它真正写库的位置拦。
-     * 判据是「这一批里有多条写桌面容器（container=-100）的条目」：用户自己拖动图标是单条，
-     * 不会达到两条；整批铺设一次几十条。批次里没有桌面条目就原样放行。
-     */
-    private int hookDbBatch(ClassLoader cl) {
-        Class<?> c;
-        try {
-            c = Class.forName("com.android.common.util.OplusLauncherDbUtils", false, cl);
-        } catch (Throwable t) {
-            return 0;
-        }
-        int n = 0;
-        for (Method m : c.getDeclaredMethods()) {
-            if (!"applyBatch".equals(m.getName())) {
-                continue;
-            }
-            Class<?>[] pt = m.getParameterTypes();
-            // 两个重载都在用：OplusModelWriter 批量插图标走 (Context, ArrayList)，
-            // 它内部再转调 (Context, String, ArrayList)。只挂 3 参数那个会漏掉真实入口。
-            int listArg;
-            if (pt.length == 2 && pt[1] == java.util.ArrayList.class) {
-                listArg = 1;
-            } else if (pt.length == 3 && pt[2] == java.util.ArrayList.class) {
-                listArg = 2;
-            } else {
-                continue;
-            }
-            try {
-                m.setAccessible(true);
-                try {
-                    xp.deoptimize(m);
-                } catch (Throwable ignored) {
-                }
-                final int argIdx = listArg;
-                final int argc = pt.length;
-                xp.hook(m)
-                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                        .intercept(chain -> {
-                            // 开关关掉就完全放行；其余判据看「这一批里有多少条写桌面容器」，
-                            // 不依赖 persist.sys.cubclone.spaces（建号瞬间它还没写）。
-                            if (!enabled()) {
-                                return chain.proceed();
-                            }
-                            int desk = deskInserts(chain.getArg(argIdx));
-                            if (seen.compareAndSet(false, true)) {
-                                Log.i(TAG, "lw: applyBatch/" + argc + " first call, rows=" + desk);
-                            }
-                            if (desk < 2) {
-                                return chain.proceed();
-                            }
-                            int k = HITS.incrementAndGet();
-                            mark(PROP_HITS, String.valueOf(k));
-                            mark(PROP_DB, desk + "@" + chain.getArg(argIdx == 1 ? 0 : 1));
-                            if (k == 1) {
-                                Log.i(TAG, "lw: drop " + desk + " desktop rows, argc=" + argc);
-                            }
-                            return Boolean.TRUE;
-                        });
-                n++;
-            } catch (Throwable t) {
-                Log.w(TAG, "lw db hook failed: " + t);
-            }
-        }
-        return n;
-    }
-
-    /** 这一批里有多少条是往桌面容器（container=-100）插的。 */
-    private static int deskInserts(Object list) {
-        if (!(list instanceof java.util.List)) {
-            return 0;
-        }
-        int n = 0;
-        for (Object op : (java.util.List<?>) list) {
-            Object v = field(op, "mValues");
-            if (!(v instanceof android.content.ContentValues)) {
-                continue;
-            }
-            Integer container = ((android.content.ContentValues) v).getAsInteger("container");
-            if (container != null && container == -100) {
-                n++;
-            }
-        }
-        return n;
-    }
-
-    /** 沿类继承链找字段（ContentProviderOperation 的实现在子类，字段在父类）。 */
-    private static Object field(Object o, String name) {
-        for (Class<?> k = o.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
-            try {
-                Field f = k.getDeclaredField(name);
-                f.setAccessible(true);
-                return f.get(o);
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
-    }
-
-    /** 有没有自建空间：主应用建号/删号后同步这个属性。 */
-    private static boolean hasSpace() {
-        String v = getProp("persist.sys.cubclone.spaces");
-        return v != null && v.length() > 0;
     }
 
     /** 属性没设过就是开；只有显式写 0 才关。 */
@@ -365,16 +251,16 @@ final class LauncherAddHook {
     }
 
     /**
-     * 桌面进程里判断「这次动作属于哪个用户」。
+     * 这次动作是否属于「我们建的空间」。
      *
-     * <p>不能只依赖 {@link WmVisibleHook#ours}：那条判据的数据源是
-     * {@code persist.sys.cubclone.spaces}（建号后异步写）与该用户 settings 的
-     * {@code cubclone_owned}（建号完成后才写），桌面收到广播的时刻两者都可能还没就绪，
-     * 于是全放行、主桌面被灌满（实测 46 条）。
+     * <p>首选判据是 {@code persist.sys.cubclone.spaces}，但它是建号成功**之后**才写的，
+     * 而系统给新用户装应用的广播先到（{@code handlePackageChanged} 在
+     * {@code PackageUpdateReceiverUtil.java:53} 收到即起协程处理）。属性没就绪时严格判据
+     * 会返回 false，整条链路放行，主桌面就被灌满。
      *
-     * <p>桌面侧兜底用结构性判据：主空间（0）与系统自带分身（999 MultiApp）之外的用户，
-     * 在这条链路上都按我们的空间处理。误拦的代价只是某个第三方 profile 少几个桌面图标，
-     * 漏拦的代价是主桌面被灌满——两者不对称，宁严不宽。
+     * <p>兜底用结构性判据：主空间（0）与系统自带分身（999 MultiApp）之外的用户，在这条
+     * 链路上都按我们的空间处理。误拦的代价是某个第三方 profile 少几个桌面图标，漏拦的
+     * 代价是主桌面被灌满 —— 两者不对称，宁严不宽。
      */
     private static boolean ours(int uid) {
         if (uid <= 0) {

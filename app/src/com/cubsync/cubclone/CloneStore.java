@@ -405,7 +405,11 @@ public final class CloneStore {
                     || p.equals("com.android.nfc")
                     // ↓ 缺了它，系统桌面按用户查 AppFeatureProvider 抛 SecurityException →
                     //   桌面连续重启，每次重启把主空间应用重新铺一遍桌面（OP12 实测 2026-11-28）
+                    //   authority 名叫 com.oplus.customize.coreapp...，但真正的宿主是
+                    //   com.oplus.appplatform（dumpsys package providers 可查）。只按 authority
+                    //   名字去匹配会漏掉宿主，补丁等于没打（2026-11-29 实测）。
                     || p.contains("oplus.customize")
+                    || p.equals("com.oplus.appplatform")
                     || homes.contains(p)                  // 系统注册了 HOME 的桌面，退出应用有地方可回
                     || (p.contains("launcher")            // 名字兜底：HOME 解析不到时别把桌面漏了
                         && !p.endsWith(".overlay")
@@ -1902,14 +1906,17 @@ public final class CloneStore {
     /**
      * 插件是否已把输入法整条链路重定向到主用户。
      *
-     * <p>三个 hook 各写一个诊断 prop，全部装成功才算可用：
-     * 空间有哪些输入法（查主用户）、空间是否算前台 profile、绑定时是否换成主用户。
-     * 任一缺失就走老路：把输入法包装进空间。没 root / 没装插件时恒为 false。
+     * <p>三个 hook 各写一个诊断 prop：空间有哪些输入法（查主用户）、空间是否算前台
+     * profile、绑定时是否换成主用户。任一缺失就走老路：把输入法包装进空间。
+     * 没 root / 没装插件时恒为 false。
+     *
+     * <p>{@code sys.cubclone.hook.ime.cp} 不作为必要条件：它对应 ContextImpl 上的
+     * 输入法相关方法，Android 16 上已经没有这个成员（设备上是 {@code no-method}）。
+     * 把它算进门槛，等于在所有新系统上永久关掉重定向，输入法照旧被预装。
      */
     static boolean imeRedirectReady() {
         return flagOn(PROP_IME_ON)
                 && hookOk("sys.cubclone.hook.ime.q")
-                && hookOk("sys.cubclone.hook.ime.cp")
                 && hookOk("sys.cubclone.hook.ime");
     }
 

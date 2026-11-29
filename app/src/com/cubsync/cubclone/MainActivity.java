@@ -2162,6 +2162,9 @@ public class MainActivity extends Activity {
                 // unmountable 的机器会立刻返回，不再白等 25 秒。
                 CloneStore.markOurs(uid);
                 CloneStore.markPending(uid);
+                // 空间表立刻写进属性：桌面补图标就在随后几分钟内发生，
+                // 等列表刷新再同步会让这段时间的写库兜底全部放行。
+                CloneStore.addHookSpace(uid);
                 sayBg(getString(R.string.prog_storage, uid), true);
                 CloneStore.readySpace(MainActivity.this, uid);
                 // 系统应用已在建号时排除（CloneStore.notInstallSet），这里只剩输入法和
@@ -2323,11 +2326,11 @@ public class MainActivity extends Activity {
         // enabled_input_methods 里没有它，键盘列表里根本选不到（看着就是「没装上」）。
         if (!reused || CloneStore.isIme(g.pkg)) CloneStore.ensureIme(uid);
         // 新空间建号时已经把不要的系统应用排除在外（见 CloneStore.notInstallSet），
-        // 正常情况下这里不需要再扫。只有「不装集合算不出来」（shell 查询失败）时
-        // 才退回老的全量清理兜底，避免把一屏系统应用留给用户。
+        // 但排除不总是百分百生效：ColorOS 建 profile 时会对 Play 商店这类包强制安装。
+        // 所以无论不装集合是否为空，都跑一次清理——它现在只处理「不在保留清单里」的包，
+        // 对已经没装的包是空操作，代价只有一次遍历。
         int left = 0;
-        if (!reused && installed && CloneStore.notInstallSet(MainActivity.this).isEmpty()
-                && CloneStore.pruneSys(MainActivity.this)) {
+        if (!reused && installed && CloneStore.pruneSys(MainActivity.this)) {
             left = CloneStore.pruneSpace(MainActivity.this, uid, true);
         }
         final int fu = uid;

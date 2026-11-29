@@ -277,10 +277,24 @@ public final class CloneStore {
     /** 建空间命令：算出「不装集合」一起带给 CLI，新空间建号时就不装这些应用 */
     static String createCmd(Context c, String name) {
         attach(c);
+        // 记下建号时刻：插件只在建号窗口内拦「批量往主桌面容器写条目」，
+        // 平时用户自己整理桌面（批量拖动、恢复备份）不受影响。
+        try {
+            Shell.exec("setprop persist.sys.cubclone.buildts "
+                    + (System.currentTimeMillis() / 1000));
+        } catch (Throwable ignored) {
+        }
         StringBuilder sb = new StringBuilder(CLI).append(" create '")
                 .append(name.replace("'", "")).append("'");
+        Set<String> niSet = notInstallSet(c);
+        // 诊断：不装集合里到底有没有 Play 商店、一共多少个。建号后读 persist.sys.cubclone.nidiag
+        try {
+            Shell.exec("setprop persist.sys.cubclone.nidiag "
+                    + (niSet.contains("com.android.vending") ? "HAS" : "NO") + "/" + niSet.size());
+        } catch (Throwable ignored) {
+        }
         StringBuilder ni = new StringBuilder();
-        for (String p : notInstallSet(c)) {
+        for (String p : niSet) {
             if (ni.length() > 0) ni.append(',');
             ni.append(p);
         }
@@ -443,8 +457,9 @@ public final class CloneStore {
         if (all.isEmpty()) return out;          // 查不到就传空，退回老行为（不误伤）
         Set<String> keep = essentialPkgs(c);
         keep.addAll(preinstallOn(c));      // 预装清单（默认＝底线＋浏览器/看图，可改）
-        keep.addAll(extraDisable(c));
-        keep.addAll(extraUninstall(c));
+        keep.addAll(extraDisable(c));      // 不装清单：装进去后由 pruneSpace 禁用（可见但不可用）
+        // 不装清单优先级最高，放在最后统一剔除：预装清单里重叠的也按「不装」处理。
+        keep.removeAll(extraUninstall(c));
         for (String p : all) {
             if (!keep.contains(p)) out.add(p);
         }
@@ -714,10 +729,41 @@ public final class CloneStore {
     }
 
     /** 分身里没它们就用不了的东西（硬必需，锁定不可禁用/卸载）：输入法、WebView */
+    /**
+     * 不可取消的底线：WebView，加上「必要时」的输入法。
+     *
+     * <p>输入法按条件走：增强插件在跑、且输入法重定向开关开着（{@code InputRedirectHook}
+     * 把空间里的输入法绑定重定向回主空间），就不预装，省一份也免得带进用户没勾的输入法；
+     * 没装插件、没 root，或用户关掉了那个开关时，必须自带一套，否则空间里没法打字。
+     */
     static Set<String> mustKeep(Context c) {
         Set<String> out = new HashSet<String>();
         out.add("com.android.webview");
         out.add("com.google.android.webview");
+        if (!imeRedirectReady()) out.addAll(imePkgs(c));
+        return out;
+    }
+
+    /**
+     * 插件是否在跑、且输入法重定向开关开着。
+     *
+     * <p>{@code sys.cubclone.hook.ver} 由插件在 system_server 启动时写，非空即代表在跑；
+     * {@code persist.sys.cubclone.ime.on} 没设过算开（与插件侧 {@code flagOn} 一致）。
+     */
+    static boolean imeRedirectOn() {
+        try {
+            String ver = Shell.raw("getprop", "sys.cubclone.hook.ver").trim();
+            if (ver.length() == 0) return false;
+            String on = Shell.raw("getprop", "persist.sys.cubclone.ime.on").trim();
+            return on.length() == 0 || !"0".equals(on);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 主空间自带的那套输入法（插件不可用时才需要预装） */
+    static Set<String> imePkgs(Context c) {
+        Set<String> out = new HashSet<String>();
         out.add("com.android.inputmethod.latin");
         try {
             android.content.ContentResolver cr = c.getContentResolver();
@@ -911,10 +957,17 @@ public final class CloneStore {
         pre.addAll(preinstallOn(c));
         Set<String> ulSet = extraUninstall(c);
         Set<String> diSet = extraDisable(c);
-        ulSet.removeAll(pre);
-        diSet.removeAll(pre);
-        StringBuilder ul = new StringBuilder(" ");   // 不装清单（老空间补卸）：新空间建号时已经没装
-        if (!fresh) for (String p : ulSet) ul.append(p).append(' ');
+        // 不装清单优先级最高：即使某个包同时出现在预装清单/必需清单里，也按「不装」处理。
+        // 原来的写法是 ulSet.removeAll(pre)，等于让预装压过不装，Play 商店这类
+        // 被系统强制装进 profile 的包就永远卸不掉。
+        pre.removeAll(ulSet);
+        diSet.removeAll(ulSet);
+        StringBuilder ul = new StringBuilder(" ");
+        // 不装清单：建号时已经通过 disallowedPackages 传下去，但 ColorOS 建 profile 时
+        // 会对 Play 商店这类包强制安装（实测 654 个包都排除了，只有 com.android.vending 漏网）。
+        // 对这类漏网的，建号后用 pm uninstall --user 把安装记录移除 —— 结果就是「没装」，
+        // 不是禁用。UL 走的是 uninstall，不是 disable。
+        for (String p : ulSet) ul.append(p).append(' ');
         StringBuilder di = new StringBuilder(" ");   // 禁用清单：禁用（不可用，先于保留）
         for (String p : diSet) di.append(p).append(' ');
         String q = String.valueOf((char) 34);      // "
@@ -938,6 +991,10 @@ public final class CloneStore {
                 + "pm disable-user --user " + uid + " " + q + "$1" + q
                 + " >/dev/null 2>&1 || echo " + q + "FAIL $1" + q + "; "
                 + "DL=" + q + "$DL$1 " + q + "; }; "
+                // 不装清单先单独处理：遍历只覆盖「有桌面图标」和「第三方」两类，
+                // Play 商店这种系统包两样都不占，又已被禁用（不在 -e 列表里），
+                // 永远轮不到 un()。这里直接按清单逐个卸载，结果就是「没装」。
+                + "for p in $UL; do pm uninstall --user " + uid + " $p >/dev/null 2>&1; done; "
                 + "for p in $(cmd package query-activities --user " + uid
                 + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
                 + " | sed -n " + q + "s/.*packageName=\\([^ ]*\\).*/\\1/p" + q
@@ -1154,6 +1211,10 @@ public final class CloneStore {
             if (pruneSys(c)) {                  // 总开关：关掉＝禁用清单和隐藏清单都不执行
                 applyDisableList(c, uid);
                 applyHideList(c);
+                // 不装清单放最后：ColorOS 建 profile 时会强制装 Play 商店这类包，
+                // 而 applyDisableList 又可能把它「先装回去再禁用」。最后统一
+                // pm uninstall --user 把安装记录摘掉，结果才是「没装」而不是「装好禁用」。
+                applyUninstallList(c, uid);
             }
         } catch (Throwable ignored) {
         }
@@ -1186,6 +1247,24 @@ public final class CloneStore {
                     .append(uid).append(" secure user_setup_complete 1; ");
         }
         if (sb.length() > 0) Shell.exec(sb.toString());
+    }
+
+    /**
+     * 不装清单：把安装记录从该用户摘掉（{@code pm uninstall --user}），不是禁用。
+     *
+     * <p>和 {@link #applyDisableList} 的区别：那边是「装了但不给用」，这边是「压根没有」。
+     * 建号时已经通过 {@code disallowedPackages} 排除过一轮，这里兜的是系统强制安装
+     * （ColorOS 建 profile 会给 Play 商店装上）以及禁用清单把它装回来的情况。
+     */
+    static void applyUninstallList(Context c, int uid) {
+        Set<String> ul = extraUninstall(c);
+        if (ul.isEmpty() || !Launcher.safe(uid)) return;
+        StringBuilder sb = new StringBuilder();
+        for (String p : ul) {
+            sb.append("pm uninstall --user ").append(uid).append(' ').append(p)
+                    .append(" >/dev/null 2>&1; ");
+        }
+        Shell.exec(sb.toString());
     }
 
     /**
@@ -1525,13 +1604,20 @@ public final class CloneStore {
     }
 
     /**
-     * 这台机器需不需要防护。
+     * 这台机器的桌面有没有「建号后往主空间补图标」这条链路。
      *
-     * <p>「建号后把主空间已装应用铺上桌面」是桌面自己的行为（AOSP Launcher3 与各家衍生都有），
-     * 不看品牌也不看版本，所以恒为 true；保留方法只为兼容调用方。
+     * <p>判据用桌面进程自己上报的挂载数 {@code sys.cubclone.hook.lw.pts}
+     * （形如 {@code pc1,add2,task2,prov1,db2,np1,wr3,on1}）：写库/绑定那几个钩子一个都挂不上，
+     * 说明这台桌面没有这套实现（魅族、AOSP 之类），根本不需要拦，界面就该显示「不需要」，
+     * 而不是拿品牌去猜。
+     *
+     * @return {@code null} = 桌面还没上报过（无法判断），不要让界面下结论
      */
     public static Boolean guardNeeded() {
-        return Boolean.TRUE;
+        String pts = Shell.raw("getprop", "sys.cubclone.hook.lw.pts").trim();
+        if (pts.length() == 0) return null;
+        int n = numAfter(pts, ",db=") + numAfter(pts, ",np=") + numAfter(pts, ",wr=");
+        return Boolean.valueOf(n > 0);
     }
 
     /** 桌面防护实际拦下的次数；0 表示从没触发过，空串表示属性没写。 */
@@ -1906,13 +1992,10 @@ public final class CloneStore {
     /**
      * 插件是否已把输入法整条链路重定向到主用户。
      *
-     * <p>三个 hook 各写一个诊断 prop：空间有哪些输入法（查主用户）、空间是否算前台
-     * profile、绑定时是否换成主用户。任一缺失就走老路：把输入法包装进空间。
-     * 没 root / 没装插件时恒为 false。
-     *
-     * <p>{@code sys.cubclone.hook.ime.cp} 不作为必要条件：它对应 ContextImpl 上的
-     * 输入法相关方法，Android 16 上已经没有这个成员（设备上是 {@code no-method}）。
-     * 把它算进门槛，等于在所有新系统上永久关掉重定向，输入法照旧被预装。
+     * <p>必需的两个：{@code ime.q}（让空间能列出主用户的输入法）、{@code ime}（绑定时换回主用户）。
+     * {@code ime.cp}（{@code InputMethodSettings.isCurrentProfile(int)}）只作为附加信号——
+     * Android 16 / ColorOS 上这个方法已经不存在（属性里是 {@code no-method}），
+     * 拿它当必要条件会让整条判据永远不成立，输入法就被白白装进空间。
      */
     static boolean imeRedirectReady() {
         return flagOn(PROP_IME_ON)
@@ -2303,6 +2386,34 @@ public final class CloneStore {
         java.util.List<Integer> ids = listSpaceUids(false);
         syncHookSpaces(ids);
         return ids;
+    }
+
+    /**
+     * 建号成功即刻把 uid 并进插件空间表。
+     *
+     * <p>不能等列表刷新才同步：桌面补图标在随后几分钟内就可能发生，这段时间
+     * {@code persist.sys.cubclone.spaces} 若还是空的，插件侧
+     * {@code hasSpace()} 判 false，写库兜底全部放行，图标就铺上来了。
+     */
+    static void addHookSpace(int uid) {
+        if (uid <= 0) return;
+        HOOK_SYNC.execute(() -> {
+            String cur = Shell.exec("getprop persist.sys.cubclone.spaces").trim();
+            java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<String>();
+            if (cur.length() > 0) {
+                for (String s : cur.split(",")) {
+                    String x = s.trim();
+                    if (x.length() > 0) set.add(x);
+                }
+            }
+            if (!set.add(String.valueOf(uid))) return;
+            StringBuilder sb = new StringBuilder();
+            for (String s : set) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(s);
+            }
+            Shell.exec("setprop persist.sys.cubclone.spaces '" + sb + "'");
+        });
     }
 
     /** 上次报给增强插件的空间列表；没变就不重复发 shell */

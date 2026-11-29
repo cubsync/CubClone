@@ -82,7 +82,7 @@
     <string name="install_save_fail">保存失败：%1$s</string>
     <string name="install_hint">用系统安装器、应用商店或 adb 装应用时，没指定用户就只装进主空间，不会再铺满每个分身空间。开关立即生效、不用重启；应用里「装到空间 N」不受影响。</string>
     <string name="guard_title">桌面防护</string>
-    <string name="guard_label">建空间不往主空间桌面补图标</string>
+    <string name="guard_label">建空间不往桌面补图标</string>
     <string name="guard_state_on">已生效</string>
     <string name="guard_state_hits">已生效 · 已拦 %1$s 次</string>
     <string name="guard_state_off">已关闭</string>

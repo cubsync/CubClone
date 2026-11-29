@@ -11,7 +11,7 @@ import io.github.libxposed.api.XposedInterface;
 /**
  * 桌面（launcher）的「应用变化」回调：我们建的空间一律不通知。
  *
- * <p>现象（OP12 实测，2026-11-25 23:30）：建空间时桌面第二页 Agent2API 之后多出一串图标，
+ * <p>现象（测试机 实测，2026-11-25 23:30）：建空间时桌面第二页 Agent2API 之后多出一串图标，
  * 全不是机主自己装的；{@code launcher.db} 的 {@code singledesktopitems_draw} 里有
  * {@code profileId=1019, user_id=13} 这一行（1019 是空间 13 的 serialNo），
  * {@code app_icons.db} 也按 {@code profileId=serialNo} 存了每个分身用户的应用图标。
@@ -20,12 +20,12 @@ import io.github.libxposed.api.XposedInterface;
  * 装包时 {@code LauncherAppsService} 还会把 {@code PACKAGE_ADDED} 逐个 listener 分发；
  * 分发前的门槛是 {@code isEnabledProfileOf(cookie.user, user, ...)}——clone 是 user 0 的
  * profile，这里恒为真，于是 launcher 直接按广播里的 user 加图标，不再查列表。
- * 我们建空间时会给空间装输入法，正好触发这一条（OP12 上多出来的就是 QQ 输入法）。
+ * 我们建空间时会给空间装输入法，正好触发这一条（测试机 上多出来的就是 QQ 输入法）。
  *
  * <p>做法：hook {@code LauncherAppsService$LauncherAppsImpl.isEnabledProfileOf}，
  * 被判定的 user 是我们的空间时返回 false。这一处覆盖 added/removed/changed/available/
- * suspended 全部回调，且是 AOSP 的公共路径，ColorOS / Flyme / AOSP Launcher3 通用，
- * 不需要按 ROM 适配。系统自己的分身（Flyme 999、ColorOS MultiApp/system_clone）不在我们的
+ * suspended 全部回调，且是 AOSP 的公共路径，某系统 / 某系统桌面 / AOSP Launcher3 通用，
+ * 不需要按 ROM 适配。系统自己的分身（某系统桌面 999、某系统 MultiApp/system_clone）不在我们的
  * 列表里，行为不变。
  */
 final class LauncherAppsHook {

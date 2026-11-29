@@ -10,7 +10,7 @@ import io.github.libxposed.api.XposedInterface;
 /**
  * 让「我们建的空间」里的应用窗口真正显示出来。
  *
- * <p>现象（G7 实测，2026-11-25）：启动 user 11 的 Activity 已经成功——框架日志有
+ * <p>现象（测试机 实测，2026-11-25）：启动 user 11 的 Activity 已经成功——框架日志有
  * {@code START u11}、Task 也建出来了，但状态是 {@code Task{... U=11 visible=false}}：
  * 窗口在，系统不给它显示。所以「分身打不开」不是启动被拦，是最后一步可见性没过。
  *
@@ -26,12 +26,12 @@ import io.github.libxposed.api.XposedInterface;
  *       return uid == mCurrentUserId || uid in mCurrentProfileIds;
  * </pre>
  *
- * <p>Flyme 自带的分身是 {@code profile.CLONE}（parentId=0），天然属于 user 0 的 profile 组，
+ * <p>某系统桌面 自带的分身是 {@code profile.CLONE}（parentId=0），天然属于 user 0 的 profile 组，
  * 所以 {@code isCurrentProfile(999)} 为真、同屏可见；我们建的是 {@code full.SECONDARY}
  * 独立用户，不在这个列表里，于是 task 建出来也是 invisible。
  *
- * <p>本 hook 只把「我们自己建的 uid」补进这个判断，<b>不改用户类型、不碰 Flyme 的多开实现、
- * 不去冒充它的并行空间</b>——空间仍是完整用户，不会出现在 Flyme 的应用分身设置里，
+ * <p>本 hook 只把「我们自己建的 uid」补进这个判断，<b>不改用户类型、不碰 某系统桌面 的多开实现、
+ * 不去冒充它的并行空间</b>——空间仍是完整用户，不会出现在 某系统桌面 的应用分身设置里，
  * 也不会被它当成自己的空间删掉。
  *
  * <p>影响面：这个 ROM 里 {@code isCurrentProfile} 全仓只有 3 个调用点，全是
@@ -71,7 +71,7 @@ final class WmVisibleHook {
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(chain -> {
                         Object r = chain.proceed();
-                        // 原本可见的一律不动（Flyme 自己的分身、当前用户都走这一支）
+                        // 原本可见的一律不动（某系统桌面 自己的分身、当前用户都走这一支）
                         if (Boolean.TRUE.equals(r)) return r;
                         int uid = ((Integer) chain.getArg(0)).intValue();
                         if (!ours(uid, ctxOf(chain.getThisObject()))) return r;

@@ -108,7 +108,7 @@ public final class CloneStore {
     static volatile Map<Integer, String> SPACE_NAMES = new HashMap<Integer, String>();
     /**
      * 空间类型：true＝{@code profile.CLONE}（分身 profile，和主用户同组，天然同屏可见），
-     * false＝{@code full.SECONDARY}（独立用户：Flyme 不支持 clone profile 时的降级结果，
+     * false＝{@code full.SECONDARY}（独立用户：某系统桌面 不支持 clone profile 时的降级结果，
      * 窗口可见性要插件补，见 WmVisibleHook）。
      */
     static volatile Map<Integer, Boolean> SPACE_TYPES = new HashMap<Integer, Boolean>();
@@ -231,7 +231,7 @@ public final class CloneStore {
      */
     /**
      * 刚建好、还没跑完 prune 的空间。扫描时只报空间本身、不拉应用列表：
-     * 新空间的系统应用此时还没 disable，拉出来会先铺一屏再消失（G7 实测）。
+     * 新空间的系统应用此时还没 disable，拉出来会先铺一屏再消失（测试机 实测）。
      * 只在内存里，App 重启就没了 —— 那时 prune 早跑完，不需要这个标记。
      */
     static final Set<Integer> PENDING = java.util.Collections.synchronizedSet(new HashSet<Integer>());
@@ -263,7 +263,7 @@ public final class CloneStore {
             + "case \"$ln\" in *type=profile[.]CLONE*) ;; "
             + "*) case \" $OURS \" in *\" $u \"*) ;; *) continue;; esac;; esac; "
             // 刚建好、还没 prune 的空间：只报空间本身，不拉应用列表 ——
-            // 此时新空间的系统应用还没禁用，拉出来会先铺一屏再消失（G7 实测）
+            // 此时新空间的系统应用还没禁用，拉出来会先铺一屏再消失（测试机 实测）
             + "case \" $PEND \" in *\" $u \"*) echo \"SPACE $u\" > $SD/$u.txt; continue;; esac; "
             + "( case \" $OURS \" in *\" $u \"*) echo \"SPACE $u\"; t=ICO;; "
             + "*) echo \"FSPACE $u\"; t=EXT;; esac; "            + "pm list packages -e --user $u | sed \"s/^package:/PKG $u /\"; "
@@ -412,28 +412,28 @@ public final class CloneStore {
                     || p.contains("soterserver")     // 支付安全组件
                     || p.contains("ifaa")
                     || p.contains("providers.media")
-                    // ↓ 缺了这三个，空间里的应用根本起不来（G7 实测 2026-11-27）
+                    // ↓ 缺了这三个，空间里的应用根本起不来（测试机 实测 2026-11-27）
                     || p.endsWith("providers.settings")   // Settings.Global 的提供者，
                                                           // 少了它任何 Activity 在 PhoneWindow
                                                           // 构造时就 NPE 闪退
                     || p.endsWith("externalstorage")      // /storage 访问
                     || p.endsWith("providers.downloads")  // 下载管理器
                     || p.equals("com.android.settings")   // 「应用信息」页由它提供
-                    // ↓ 缺了它，空间里任何应用弹一次 Toast，SystemUI 就崩一次（G7 实测 2026-11-27）
+                    // ↓ 缺了它，空间里任何应用弹一次 Toast，SystemUI 就崩一次（测试机 实测 2026-11-27）
                     //   ToastUI.createContextAsUser(空间用户) 抛 Own package not found
                     //   → SystemUI 进程重启 → 重启后第一屏就是锁屏，用户看到「点一下就锁屏」
                     || p.equals("com.android.systemui")
-                    // ↓ 缺了它，第一次启动空间 system_server 就自杀（OP12 Android 15 实测）：
+                    // ↓ 缺了它，第一次启动空间 system_server 就自杀（测试机 Android 15 实测）：
                     //   USER_STARTING 广播里 TelecomSystem 要 createContextAsUser(空间用户)，
                     //   抛 Own package not found → RuntimeException 带走 system_server，表现是软重启
                     || p.equals("com.android.server.telecom")
                     // ↓ 缺了它，主空间的 NFC 服务遍历用户时 createContextAsUser(空间用户) 抛
-                    //   Own package not found → NFC 进程连续崩溃 → RescueParty 重启框架（esp 实测）
+                    //   Own package not found → NFC 进程连续崩溃 → RescueParty 重启框架（测试机 实测）
                     || p.equals("com.android.nfc")
                     // ↓ 缺了它，系统桌面按用户查 AppFeatureProvider 抛 SecurityException →
-                    //   桌面连续重启，每次重启把主空间应用重新铺一遍桌面（OP12 实测 2026-11-28）
-                    //   authority 名叫 com.oplus.customize.coreapp...，但真正的宿主是
-                    //   com.oplus.appplatform（dumpsys package providers 可查）。只按 authority
+                    //   桌面连续重启，每次重启把主空间应用重新铺一遍桌面（测试机 实测 2026-11-28）
+                    //   authority 名叫 com.某系统.customize.coreapp...，但真正的宿主是
+                    //   com.某系统.appplatform（dumpsys package providers 可查）。只按 authority
                     //   名字去匹配会漏掉宿主，补丁等于没打（2026-11-29 实测）。
                     || p.contains("oplus.customize")
                     || p.equals("com.oplus.appplatform")
@@ -456,7 +456,7 @@ public final class CloneStore {
      *
      * <p>交给系统的 {@code createProfileForUser(..., disallowedPackages)} 一次生效：
      * 建号那一刻这些包在这个用户里就是「未安装」，不需要建完再一个个禁用。
-     * G7 实测：传 249 个 → 新空间只剩 8 个包，与系统自带分身完全一致。
+     * 测试机 实测：传 249 个 → 新空间只剩 8 个包，与系统自带分身完全一致。
      *
      * <p>禁用清单要排除在「不装」之外：它们是「装了但不给用」，得先装进去再禁用。
      */
@@ -529,7 +529,7 @@ public final class CloneStore {
     /** 这个空间里是否已经有这个包：我们的空间看登记表，非自建空间没有登记表，直接问系统 */
     static boolean spaceHas(Context c, int uid, String pkg) {
         // 直接问系统，不信 space_pkgs_<uid>：那张表按 uid 存，空间删掉后 uid 会被复用
-        // （OP12 实测：space_pkgs_11 里留着已删空间的微信/相册/相机，新建空间复用 11 后
+        // （测试机 实测：space_pkgs_11 里留着已删空间的第三方应用/相册/相机，新建空间复用 11 后
         // 长按「创建到指定空间」直接报「已装」，相册也报「已存在」）。
         // 清理点挂在删除动作上不可靠：pm remove-user 直接删不经过应用代码。
         return installedIn(uid, pkg);
@@ -941,7 +941,7 @@ public final class CloneStore {
     /**
      * 清掉分身空间里「用户没要」的东西。
      *
-     * 判据＝登记表（＋给过桌面图标的包）；不再按「三方 / 系统」猜 —— 一加那种
+     * 判据＝登记表（＋给过桌面图标的包）；不再按「三方 / 系统」猜 —— 某系统那种
      * 连主身份里 25 个三方应用一起灌进新空间的系统，按老判据一个都删不掉。
      *
      * 两遍：① 所有带桌面图标的包，只留登记表 / 解析器 / 输入法 / Play 这些；
@@ -976,7 +976,7 @@ public final class CloneStore {
         pre.removeAll(ulSet);
         diSet.removeAll(ulSet);
         StringBuilder ul = new StringBuilder(" ");
-        // 不装清单：建号时已经通过 disallowedPackages 传下去，但 ColorOS 建 profile 时
+        // 不装清单：建号时已经通过 disallowedPackages 传下去，但 某系统 建 profile 时
         // 会对 Play 商店这类包强制安装（实测 654 个包都排除了，只有 com.android.vending 漏网）。
         // 对这类漏网的，建号后用 pm uninstall --user 把安装记录移除 —— 结果就是「没装」，
         // 不是禁用。UL 走的是 uninstall，不是 disable。
@@ -1122,12 +1122,12 @@ public final class CloneStore {
         }
     }
 
-    /** 主空间 NFC：缺了会连崩到 RescueParty 重启框架（esp 实测）。 */
+    /** 主空间 NFC：缺了会连崩到 RescueParty 重启框架（测试机 实测）。 */
     static void ensureNfc(int uid) {
         ensurePkg(uid, "com.android.nfc");
     }
 
-    /** 桌面跨用户查的配置 provider：缺了桌面连崩、每次重启重新铺一屏图标（OP12 实测）。 */
+    /** 桌面跨用户查的配置 provider：缺了桌面连崩、每次重启重新铺一屏图标（测试机 实测）。 */
     static void ensureOplusCoreApp(int uid) {
         ensurePkg(uid, "com.oplus.customize.coreapp");
     }
@@ -1195,7 +1195,7 @@ public final class CloneStore {
     /**
      * 建号后的「就绪」步骤：只等存储，完了立刻摘掉「准备中」。
      * 装输入法、预处理系统应用都不影响「空间能不能用」，放到 {@link #cleanSpace} 里后置，
-     * 否则「准备中」要挂十几秒（G7 实测装输入法就占了大头）。
+     * 否则「准备中」要挂十几秒（测试机 实测装输入法就占了大头）。
      */
     static boolean readySpace(Context c, int uid) {
         boolean shared = false;
@@ -1235,7 +1235,7 @@ public final class CloneStore {
      * 图标和标题（{@code Task.mUserSetupComplete=false}），卡片切走一次就消失。
      *
      * <p>AOSP 里这一步平时由 SetupWizard 做；我们用 {@code createProfileForUser} 直接建号，
-     * 没人做，所以从第一版起这个标记一直是 0（2026-11-27 G7 实测：系统分身 999 是 1，
+     * 没人做，所以从第一版起这个标记一直是 0（2026-11-27 测试机 实测：系统分身 999 是 1，
      * 自建空间是 0，同一张芝麻粒卡片在 999 里有图标名字、在我们空间里全空）。
      */
     static void markSetupComplete(int uid) {
@@ -1599,7 +1599,7 @@ public final class CloneStore {
      *
      * <p>判据用桌面进程自己上报的挂载数 {@code sys.cubclone.hook.lw.pts}
      * （形如 {@code pc1,add2,task2,prov1,db2,np1,wr3,on1}）：写库/绑定那几个钩子一个都挂不上，
-     * 说明这台桌面没有这套实现（魅族、AOSP 之类），根本不需要拦，界面就该显示「不需要」，
+     * 说明这台桌面没有这套实现（某系统桌面、AOSP 之类），根本不需要拦，界面就该显示「不需要」，
      * 而不是拿品牌去猜。
      *
      * @return {@code null} = 桌面还没上报过（无法判断），不要让界面下结论
@@ -1985,7 +1985,7 @@ public final class CloneStore {
      *
      * <p>必需的两个：{@code ime.q}（让空间能列出主用户的输入法）、{@code ime}（绑定时换回主用户）。
      * {@code ime.cp}（{@code InputMethodSettings.isCurrentProfile(int)}）只作为附加信号——
-     * Android 16 / ColorOS 上这个方法已经不存在（属性里是 {@code no-method}），
+     * Android 16 / 某系统 上这个方法已经不存在（属性里是 {@code no-method}），
      * 拿它当必要条件会让整条判据永远不成立，输入法就被白白装进空间。
      */
     static boolean imeRedirectReady() {
@@ -2417,9 +2417,9 @@ public final class CloneStore {
      *
      * <p>插件 hook 的是 {@code WindowManagerService.isCurrentProfile(int)}：AOSP 判断
      * 「某个用户的窗口要不要显示给当前用户」只有这一道闸（{@code showToCurrentUser()}）。
-     * 8A 上空间是 {@code profile.CLONE}（user 0 的子 profile），天然为真；G7 的 Flyme
+     * 8A 上空间是 {@code profile.CLONE}（user 0 的子 profile），天然为真；测试机 的 某系统桌面
      * 不支持 clone profile，建出来是 {@code full.SECONDARY}，不在 {@code mCurrentProfileIds}
-     * 里，于是 task 建出来也是 {@code visible=false} —— 这就是「启动了但不显示」（G7 实测）。
+     * 里，于是 task 建出来也是 {@code visible=false} —— 这就是「启动了但不显示」（测试机 实测）。
      *
      * <p>用 persist 属性而不是写死：空间增删后下一次判断就生效，不用重启。
      * 发命令丢到独立线程，别让这条 shell 拖慢调用方（有些调用点在 UI 线程上）。
@@ -2549,7 +2549,7 @@ public final class CloneStore {
      * 能装这个应用的空间（我们自己建的、且还没有它），按 uid 升序 —— 老空间先用。
      * 以前按「已装分身数」升序排，结果每次都塞进最新那个空空间，看起来像「总建到最后一个」。
      * ⚠判断「空间里已经有它」只能用登记表：新建空间时系统会把主身份的全部包灌进来
-     * （红米 180 个、一加 378 个），按包列表算的话每个空间都「已经有它」，永远不肯复用。
+     * （某系统 180 个、某系统 378 个），按包列表算的话每个空间都「已经有它」，永远不肯复用。
      */
     static java.util.List<Integer> reusableSpaces(Context c, String pkg) {
         java.util.List<Integer> out = new ArrayList<Integer>();

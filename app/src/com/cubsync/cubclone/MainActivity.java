@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         String profile;
         /** 这个空间里该应用被我们隐藏了（pm disable-user）：仍列出来，灰显，长按可启用 */
         boolean off;
-        /** 别人建的分身空间（一加 MultiApp 之类）：只显示，不清理、不给删、不给钉图标 */
+        /** 别人建的分身空间（某系统 MultiApp 之类）：只显示，不清理、不给删、不给钉图标 */
         boolean foreign;
     }
 
@@ -138,9 +138,9 @@ public class MainActivity extends Activity {
 
     /**
      * 取不到图标时的占位底：所有图标位尺寸相同，共用一份。
-     * 图标本体走 {@link IconStore}（固定尺寸 Bitmap + 磁盘缓存）——G7 实测
+     * 图标本体走 {@link IconStore}（固定尺寸 Bitmap + 磁盘缓存）——测试机 实测
      * {@code getApplicationIcon} 单次 10~175ms、245 个系统应用共 2.9s 且热态不降，
-     * 堆栈指向 Flyme 在 {@code ApplicationPackageManager.getDrawable} 里注入的主题图标替换。
+     * 堆栈指向 某系统桌面 在 {@code ApplicationPackageManager.getDrawable} 里注入的主题图标替换。
      */
     private android.graphics.drawable.GradientDrawable placeholderBg;
     /** placeholderBg 的配色指纹：切主题/纯黑后要重做 */
@@ -627,7 +627,7 @@ public class MainActivity extends Activity {
                 swipingH = true;
                 swipeTarget = appList;
                 // 关键：按下时事件已经派给图标了，横滑被我们接管后必须给子树补一个 CANCEL，
-                // 否则图标的长按计时器照常到点 —— 从图标起手左右滑必弹长按菜单（8A/G7 都复现）。
+                // 否则图标的长按计时器照常到点 —— 从图标起手左右滑必弹长按菜单（8A/测试机 都复现）。
                 cancelChildTouch(ev);
                 swipeTo(dx);
                 return true;
@@ -826,7 +826,7 @@ public class MainActivity extends Activity {
         i.addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> ris = pm.queryIntentActivities(i, 0);
         if (ris == null || ris.isEmpty()) return;
-        // 不在这里清空图标缓存：包列表刷新 ≠ 图标变了。G7 上 245 个系统应用重解一遍是 2.9s，
+        // 不在这里清空图标缓存：包列表刷新 ≠ 图标变了。测试机 上 245 个系统应用重解一遍是 2.9s，
         // 原来每次进这个函数都 evictAll，等于把最贵的那段又跑一次。改为按 lastUpdateTime
         // 同步指纹（这个值 ResolveInfo 里就有，零额外 Binder），只有应用真的升级/换图标才失效。
         labelCache.clear();
@@ -1054,7 +1054,7 @@ public class MainActivity extends Activity {
                 Set<Integer> ours = new HashSet<Integer>();
                 for (String line : out.split("\\n")) {
                     String t = line.trim();
-                    // SPACE＝我们建的，FSPACE＝别人建的（Flyme 999 / ColorOS MultiApp）。
+                    // SPACE＝我们建的，FSPACE＝别人建的（某系统桌面 999 / 某系统 MultiApp）。
                     // 两个都是真实存在的用户，必须都收：只收 SPACE 时，别人分身一旦被系统停掉
                     // （query-activities 查不到 → 一行 EXT 都没有），它的应用就整片消失。
                     if (!t.startsWith("SPACE ") && !t.startsWith("FSPACE ")) continue;
@@ -1082,7 +1082,7 @@ public class MainActivity extends Activity {
                     Integer uid = Integer.valueOf(pp[1]);
                     if (!ext && !alive.contains(uid)) continue;
                     if (ext) {
-                        // 别人建的分身空间（一加自带 MultiApp）：只显示出来给用户看，
+                        // 别人建的分身空间（某系统自带 MultiApp）：只显示出来给用户看，
                         // 不参与任何清理，界面上也不给删除 —— 那是人家的地盘
                         // 归哪个页签按包本身判断：主身份认不出这个包时就当三方，别让它消失
                         List<Clone> lo = map.get(pkg);
@@ -1216,8 +1216,8 @@ public class MainActivity extends Activity {
      * 格子高度 = 网格可视高 / 行数；下限要装得下图标+名字（44+3+文字）。
      *
      * <p>高度必须在<b>排版之前</b>就有最终值。以前首帧 {@code appList.getHeight()} 是 0，
-     * 这里兜底 {@code dp(84)}，等 layout 完成后再算成真实值（G7 约 105dp）——
-     * 用户看到的就是「图标先挤在一起，然后间隔被拉长」（G7 实测）。
+     * 这里兜底 {@code dp(84)}，等 layout 完成后再算成真实值（测试机 约 105dp）——
+     * 用户看到的就是「图标先挤在一起，然后间隔被拉长」（测试机 实测）。
      * 改成拿不到实测值时按窗口内容区算，见 {@link #estimateListH()}。
      */
     private int computeItemH() {
@@ -1412,7 +1412,7 @@ public class MainActivity extends Activity {
             gridItemH = computeItemH();
         }
         // 横向缩进只由每行的外层 FrameLayout 给（网格 8dp / 列表 16dp）。
-        // 这里再加一层会让网格比「最近打开」多缩进 8dp，两行图标对不齐（G7 实测偏 22px）。
+        // 这里再加一层会让网格比「最近打开」多缩进 8dp，两行图标对不齐（测试机 实测偏 22px）。
         appList.setPadding(0, 0, 0, 0);
         appAdapter.notifyDataSetChanged();
         if (multi) updateCount();
@@ -2008,8 +2008,8 @@ public class MainActivity extends Activity {
     /**
      * 图标：固定尺寸 Bitmap 直接贴给 ImageView，我们一行都不画。
      *
-     * <p>为什么不再把系统 Drawable 交给 ImageView：G7 实测 {@code getApplicationIcon}
-     * 245 个系统应用要 2.9s（p90 25ms、最慢 175ms），热态仍是 2.5s —— Flyme 在
+     * <p>为什么不再把系统 Drawable 交给 ImageView：测试机 实测 {@code getApplicationIcon}
+     * 245 个系统应用要 2.9s（p90 25ms、最慢 175ms），热态仍是 2.5s —— 某系统桌面 在
      * {@code ApplicationPackageManager.getDrawable} 里注入了主题图标替换，每次取都跑一遍。
      * 缓存的 Drawable 又持有 APK 的 Resources，首次 draw 会在绘制路径里加载资源。
      * 现在图标在后台画成控件像素尺寸的 Bitmap 并落盘，主线程只做 setImageBitmap。
@@ -2024,7 +2024,7 @@ public class MainActivity extends Activity {
             // 颜色只由 uid 决定：同一个空间在任何位置、任何时刻都是同一个颜色。
             // 以前按「空间序号」取色，而序号来自扫描出来的空间表（SPACE_ORDER）——那张表
             // 首帧、扫描中、把 999 误记成自建空间时给出的是不同的号，同一个 999 在「最近打开」
-            // 里算出 4（蓝）、在列表里算出 0（按 uid 兜底 → 品红），两处就对不上（G7 实测）。
+            // 里算出 4（蓝）、在列表里算出 0（按 uid 兜底 → 品红），两处就对不上（测试机 实测）。
             // 角标本来就靠数字区分空间，颜色只需要「同空间同色、不同空间尽量不同」。
             // 角标背景只在这个 View 的 uid 变了时才重建：一个 GradientDrawable 被多个
             // TextView 共享会互相覆盖 callback（View#setBackgroundDrawable 会 setCallback），
@@ -2112,7 +2112,7 @@ public class MainActivity extends Activity {
         say(getString(R.string.creating_clone, g.label), true);
         new Thread(new Runnable() {
             public void run() {
-                // 先把应用塞进已有空间里还没装它的那个（红米/LOS 只允许 1 个空间，只能这样）
+                // 先把应用塞进已有空间里还没装它的那个（某系统/LOS 只允许 1 个空间，只能这样）
                 int spare = CloneStore.pickReusableSpace(MainActivity.this, g.pkg);
                 if (spare > 0) {
                     installIntoClone(g, spare, true, "", true);
@@ -2316,7 +2316,7 @@ public class MainActivity extends Activity {
         // 以前只认 success ⇒ 每次创建都被当成失败：不登记、不清理、界面还报「没装进分身」
         final String low = ir.toLowerCase();
         final boolean installed = low.contains("installed") || low.contains("success");
-        // 存储就绪检测（ColorOS 的 isMultiAppExternalStorageReady 同思路）：
+        // 存储就绪检测（某系统 的 isMultiAppExternalStorageReady 同思路）：
         // 卷没挂上时应用能跑，但写 /sdcard 会失败，先在结果里说清楚
         final boolean storageOk = CloneStore.storageReady(uid);
         // 登记：这个空间里「该有」的包。清理只认这张表，不再靠「三方还是系统」猜
@@ -2326,7 +2326,7 @@ public class MainActivity extends Activity {
         // enabled_input_methods 里没有它，键盘列表里根本选不到（看着就是「没装上」）。
         if (!reused || CloneStore.isIme(g.pkg)) CloneStore.ensureIme(uid);
         // 新空间建号时已经把不要的系统应用排除在外（见 CloneStore.notInstallSet），
-        // 但排除不总是百分百生效：ColorOS 建 profile 时会对 Play 商店这类包强制安装。
+        // 但排除不总是百分百生效：某系统 建 profile 时会对 Play 商店这类包强制安装。
         // 所以无论不装集合是否为空，都跑一次清理——它现在只处理「不在保留清单里」的包，
         // 对已经没装的包是空操作，代价只有一次遍历。
         int left = 0;
@@ -2402,7 +2402,7 @@ public class MainActivity extends Activity {
 
     /** 打开主身份里那份原应用（当前进程就是主用户，直接 startActivity） */
     private void openPrimary(Group g) {
-        // Flyme 等 ROM：只要这个应用有分身，应用间的 startActivity 一律被拦成
+        // 某系统桌面 等 ROM：只要这个应用有分身，应用间的 startActivity 一律被拦成
         // 「选择打开方式」—— 组件名钉死也没用（实测），因为应用侧没法指定目标用户。
         // 有 root/Shizuku 时就直接走 am start --user 0（和打开分身同一条路），
         // 这是唯一能一步进主空间的办法；两条路都没有时才退回普通 startActivity。
@@ -3088,7 +3088,7 @@ public class MainActivity extends Activity {
             say(getString(R.string.not_clone, c.uid));
             return;
         }
-        // 不是我们建的空间（一加 MultiApp 之类）：默认只读，绝不从这里卸人家的应用；
+        // 不是我们建的空间（某系统 MultiApp 之类）：默认只读，绝不从这里卸人家的应用；
         // 用户开了「管理非自建空间」才放开
         if (!CloneStore.isOurs(null, c.uid) && !sp().getBoolean("manage_foreign", false)) {
             say(getString(R.string.space_readonly));
@@ -3270,7 +3270,7 @@ public class MainActivity extends Activity {
             if (android.os.Build.VERSION.SDK_INT >= 30) b.setLongLived(true);
             // 图标：优先把目标应用的原图标资源直接交给桌面渲染 —— 与真图标同一条渲染路径，
             // 必然等大。bitmap 方案（createWithAdaptiveBitmap）在部分桌面会被当普通图标
-            // 再套一层边距 ⇒ 双重留白、图标小一圈（esp 上实测复现过，v4.x 已定案过一次，
+            // 再套一层边距 ⇒ 双重留白、图标小一圈（测试机 上实测复现过，v4.x 已定案过一次，
             // 后来被改丢又复发）。拿不到资源（icon=0）才退回 bitmap 兜底。
             Icon ic = appIcon(a, pkg);
             if (ic != null) {

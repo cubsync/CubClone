@@ -17,9 +17,9 @@ import io.github.libxposed.api.XposedInterface;
  *   int count = getAliveUsersExcludingGuestsCountLU();
  *   return count &gt;= UserManager.getMaxSupportedUsers();
  * </pre>
- * Flyme 把 {@code config_multiuserMaximumUsers} 压到 4：主用户 + 两个我们的空间 + 自带分身
+ * 某系统桌面 把 {@code config_multiuserMaximumUsers} 压到 4：主用户 + 两个我们的空间 + 自带分身
  * 就满了，{@code pm create-user} 直接报 "Cannot add user. Maximum user limit is reached."
- * （G7 实测，2026-11-25）。AOSP 原生是 4，LineageOS 也常见 4~8。
+ * （测试机 实测，2026-11-25）。AOSP 原生是 4，LineageOS 也常见 4~8。
  *
  * <p>改 {@code getMaxSupportedUsers()} 的返回值一处顶两处：它是 {@code isUserLimitReached}
  * 的唯一判据，dumpsys user 的 "Max users" 也读它。原值已更大就原样返回，不比目标值小。

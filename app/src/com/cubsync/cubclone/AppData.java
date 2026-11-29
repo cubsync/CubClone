@@ -677,7 +677,7 @@ public final class AppData {
         s.append("CE='").append(ce).append("'; DE='").append(de).append("'\n");
         s.append("T='").append(T).append("'\n");
         // 分身里的 appId 可能和主空间不同：属主按目标空间里实际装的这个包来取，
-        // 用主空间 appId 推出来的数字会把目录设成别的应用（曾把支付宝目录设成 u0_a161）
+        // 用主空间 appId 推出来的数字会把目录设成别的应用（曾把第三方应用目录设成 u0_a161）
         s.append("AU=$(stat -c %u \"/data/user/").append(T).append('/').append(b.pkg)
                 .append("\" 2>/dev/null); [ -n \"$AU\" ] || AU=").append(uid).append("\n");
         // MediaProvider 的 uid：Android/media 里的内容归它，SELinux 之外它还得有 POSIX 写权限
@@ -928,7 +928,7 @@ public final class AppData {
      * 备份前「正在用」的快照，元素是 `user/pkg`。
      *
      * 判据是**进程活着 且 有 ActivityRecord**，两条都占才算。只判进程会把推送/自启
-     * 常驻的后台应用也圈进来（微信、支付宝这类带一堆 `:push` 子进程），备份完一开就是
+     * 常驻的后台应用也圈进来（第三方应用、第三方应用这类带一堆 `:push` 子进程），备份完一开就是
      * 十几个界面乱跳；加上界面记录这一层，才对得上用户眼里「我刚才打开过它」。
      *
      * @return 空集表示一个都不用重开（含提权不可用）

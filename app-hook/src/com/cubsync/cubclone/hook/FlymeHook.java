@@ -9,9 +9,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import io.github.libxposed.api.XposedInterface;
 
 /**
- * Flyme 跨用户启动放行 —— 让「我们建的空间」里的应用能打开。
+ * 某系统桌面 跨用户启动放行 —— 让「我们建的空间」里的应用能打开。
  *
- * <p>Flyme 改写了 {@code ActivityStarter}，启动 Activity 时插了一段多开控制：
+ * <p>某系统桌面 改写了 {@code ActivityStarter}，启动 Activity 时插了一段多开控制：
  * <pre>
  *   if (multiOpen.isMultiOpenEnabled()) {
  *       intent = multiOpen.checkMultiOpenControl(ctx, aInfo, intent, ...);
@@ -19,16 +19,16 @@ import io.github.libxposed.api.XposedInterface;
  *   }
  *   if (aInfo == null) return;          // 启动请求就此丢掉
  * </pre>
- * 两处实现都在 {@code com.android.server.multiopen.FlymeMultiOpenServiceInject} 的实现类里
- * （接口只有声明，实现在 Flyme 自己的 jar 中，类名不固定，只能从 {@code get()} 拿实例再挂）。
+ * 两处实现都在 {@code com.android.server.multiopen.某系统桌面MultiOpenServiceInject} 的实现类里
+ * （接口只有声明，实现在 某系统桌面 自己的 jar 中，类名不固定，只能从 {@code get()} 拿实例再挂）。
  *
- * <p>它只认自己的分身空间 {@code FlymeParallelSpace(999)}：日志命中时打
+ * <p>它只认自己的分身空间 {@code 某系统桌面ParallelSpace(999)}：日志命中时打
  * "call MultiOpen directly" 并返回改写后的值；我们的 {@code full.SECONDARY} 空间
- * （G7 上 uid=11/12）命中不到，两个方法都返回 null，启动就被静默丢弃 ——
- * 现象是 Splash 一闪、进程都不建（G7 实测，2026-11-25）。8A 是原生系统，没有这层。
+ * （测试机 上 uid=11/12）命中不到，两个方法都返回 null，启动就被静默丢弃 ——
+ * 现象是 Splash 一闪、进程都不建（测试机 实测，2026-11-25）。8A 是原生系统，没有这层。
  *
  * <p>处理只做一件事：<b>返回 null 时把原参数还回去</b>（Intent / ActivityInfo），
- * 让它按 AOSP 原生路径继续跨用户启动。非 null（Flyme 自己的分身、正常放行）一律不碰。
+ * 让它按 AOSP 原生路径继续跨用户启动。非 null（某系统桌面 自己的分身、正常放行）一律不碰。
  */
 final class FlymeHook {
 
@@ -54,7 +54,7 @@ final class FlymeHook {
         try {
             inject = Class.forName(INJECT, false, cl);
         } catch (Throwable t) {
-            // 非 Flyme 系统（8A 等）没有这个类，正常跳过
+            // 非 某系统桌面 系统（8A 等）没有这个类，正常跳过
             Log.i(TAG, "no flyme multiopen inject; skip");
             return 0;
         }
@@ -137,9 +137,9 @@ final class FlymeHook {
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .intercept(chain -> {
                             Object orig = chain.getArg(origArg);
-                            // 我们自己的空间：Flyme 的改写一律不采纳。
+                            // 我们自己的空间：某系统桌面 的改写一律不采纳。
                             // 它把任意 clone profile 都当成自己的多开用户，把启动目标
-                            // 改写成 u0，结果 ATS 在 u0 里找不到组件——G7 实测
+                            // 改写成 u0，结果 ATS 在 u0 里找不到组件——测试机 实测
                             // 「Activity class does not exist」，自建的 clone profile
                             // 因此完全用不了。原参数还回去，走 AOSP 自己的跨用户路径。
                             // 999 不在我们的空间列表里，这一段对它完全无效。
@@ -156,7 +156,7 @@ final class FlymeHook {
                             if (r != null) {
                                 return r;
                             }
-                            // null 语义＝Flyme 决定不接管。还回原参数，走 AOSP 原生路径。
+                            // null 语义＝某系统桌面 决定不接管。还回原参数，走 AOSP 原生路径。
                             if (orig != null) {
                                 int k = HITS.incrementAndGet();
                                 if (k == 1) {

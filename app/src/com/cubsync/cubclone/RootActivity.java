@@ -254,7 +254,7 @@ public class RootActivity extends Activity {
                                 && CloneStore.verCmp(bundled, ins) > 0) {
                             // 内嵌的比已装的新：先让用户能拿到新版。
                             // 这条必须排在最前 —— 否则「已装 ≠ 运行」会先命中「重启生效」，
-                            // 用户永远看不到还有新版可装（魅族实测 reg=dev.5 / ins=dev.6 / 内嵌 dev.7）。
+                            // 用户永远看不到还有新版可装（某系统桌面实测 reg=dev.5 / ins=dev.6 / 内嵌 dev.7）。
                             text = run == null
                                     ? getString(R.string.plugin_state_new_idle, ins, bundled)
                                     : getString(R.string.plugin_state_new, run, ins, bundled);
@@ -587,7 +587,7 @@ public class RootActivity extends Activity {
                 final String hits = CloneStore.guardHits();
                 final String alive = CloneStore.guardAlive();
                 // 这台桌面自己有没有「建号后往主空间补图标」这条链路：看它 APK 里的类，
-                // 不看品牌。出厂就没这段代码的机器（魅族、AOSP）本来就不需要拦。
+                // 不看品牌。出厂就没这段代码的机器（某系统桌面、AOSP）本来就不需要拦。
                 // 开关关着就不用扫，省一次一秒的 dex 读取。
                 final Boolean need = val ? CloneStore.guardNeeded() : null;
                 final boolean mod = CloneStore.hookLimit() != null;
@@ -636,7 +636,7 @@ public class RootActivity extends Activity {
 
     /**
      * 挂载点串 {@code pc1,add2,task2,prov1,on1} 里是否至少有一个真正挂上。
-     * 不同 ROM 走的入口不一样：ColorOS 有 pc/task，AOSP 只有 add —— 只要有一个在，
+     * 不同 ROM 走的入口不一样：某系统 有 pc/task，AOSP 只有 add —— 只要有一个在，
      * 防护就成立；全 0 才是真的没挂上。
      */
     private static boolean anyPoint(String pts) {

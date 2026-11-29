@@ -13,13 +13,13 @@ import io.github.libxposed.api.XposedInterface;
 /**
  * 桌面防护：只按「这次动作属于哪个用户」判断，不猜数量、不猜时间。
  *
- * <p>根因（OP12 反编译 + 实测，2026-11-26）：ColorOS 桌面收到包变更后，把 clone 用户的
+ * <p>根因（测试机 反编译 + 实测，2026-11-26）：某系统 桌面收到包变更后，把 clone 用户的
  * 变更当成主空间的变更重新加载，并把主空间「已装但没上桌面」的应用全铺一遍。链路上的
  * 每一个入口都带着用户身份：
  * <ul>
  *   <li>{@code PackageUpdateReceiverUtil.handlePackageChanged(Context, Intent, UserHandle,
  *       String, LauncherModel, boolean)} —— 第 3 参就是广播的 UserHandle，整条链的总入口；</li>
- *   <li>{@code OplusLauncherModel.onPackageAdded(String, UserHandle)} —— 单包回调；</li>
+ *   <li>{@code 某系统LauncherModel.onPackageAdded(String, UserHandle)} —— 单包回调；</li>
  *   <li>{@code PackageUpdatedTask.execute()} —— 任务对象上带 {@code mUser}；</li>
  *   <li>{@code onBroadcastIntent(Intent)} —— PROVISIONING 广播带 {@code extra.USER}。</li>
  * </ul>
@@ -27,7 +27,7 @@ import io.github.libxposed.api.XposedInterface;
  * system_clone）的用户不是我们的，原样放行。
  *
  * <p>不做「写库时按批次大小/时间窗」这种猜测式拦截：条数少一点就漏，时间窗还会误伤用户
- * 自己的桌面编辑。类不存在（非 ColorOS）就返回 0，整套跳过。
+ * 自己的桌面编辑。类不存在（非 某系统）就返回 0，整套跳过。
  */
 final class LauncherAddHook {
 
@@ -204,7 +204,7 @@ final class LauncherAddHook {
      * 桌面「补丢失图标」。
      *
      * <p>建号会让用户列表变化，桌面重新加载后调用这两个方法，把「已装但桌面没有记录」
-     * 的应用整批写回主桌面（OP12 实测：19:24:08 同一秒写入 47 条，其中 46 个应用在
+     * 的应用整批写回主桌面（测试机 实测：19:24:08 同一秒写入 47 条，其中 46 个应用在
      * 基线库里从未有过桌面记录）。这不是包安装回调，挂 handlePackageChanged 一类入口
      * 完全拦不到，所以 hits 一直是空。
      *
@@ -349,7 +349,7 @@ final class LauncherAddHook {
      * 批量加图标的行为入口：{@code LauncherModel.addAndBindAddedWorkspaceItems(List)}。
      *
      * <p>这是「把一批应用加到工作区」这个动作本身（{@code LauncherModel.java:341/903}
-     * → {@code OplusAddWorkspaceItemsTask} → {@code FindSpaceHelper.findSpaceForItems}
+     * → {@code 某系统AddWorkspaceItemsTask} → {@code FindSpaceHelper.findSpaceForItems}
      * → 写库），参数就是这一批的规模。拦它不影响用户变化处理、不影响补丢失图标自愈、
      * 不影响用户自己整理桌面。
      *
@@ -405,7 +405,7 @@ final class LauncherAddHook {
      * <p>这一步干三件事，顺序固定：①给这批图标分配桌面位置 ②把它们加进
      * {@code bgDataModel}（桌面 UI 直接读的内存模型）③批量写库。
      * 只在③拦（applyBatch）挡不住①②：库干净，但内存里位置已被占、原有图标被挤走，
-     * 桌面第二页会整页变样（OP12 实测 2026-11-29）。所以拦在①之前。
+     * 桌面第二页会整页变样（测试机 实测 2026-11-29）。所以拦在①之前。
      *
      * <p>判据仍是纯行为：这批 >= 2 条 + 设备上有自建空间 → 直接返回空列表，
      * 分配位置、加内存、写库全部不发生。单条（拖一个图标、装一个应用）照常。
@@ -467,23 +467,23 @@ final class LauncherAddHook {
     }
 
     /**
-     * 批量写库的兜底：{@code OplusLauncherDbUtils.applyBatch(Context, ArrayList)}。
+     * 批量写库的兜底：{@code 某系统LauncherDbUtils.applyBatch(Context, ArrayList)}。
      *
-     * <p>实测（OP12，2026-11-29）：建空间那一刻被调用 **1 次、48 条**，桌面库随即多 48 条
+     * <p>实测（测试机，2026-11-29）：建空间那一刻被调用 **1 次、48 条**，桌面库随即多 48 条
      * （46 条主空间应用图标 + 2 条新空间自己的分身图标）。而
      * {@code LauncherModel.addAndBindAddedWorkspaceItems} 一次都没被调用，
      * {@code bulkInsert} 也没用到 —— 真正的入口是这批写库操作本身。
      *
      * <p>**必须返回 false，不能只跳过写库**：调用方
-     * {@code OplusModelWriter.lambda$addItems$12} 在写库前已经把这批图标加进了
+     * {@code 某系统ModelWriter.lambda$addItems$12} 在写库前已经把这批图标加进了
      * {@code bgDataModel}（内存模型，桌面 UI 直接读它），写库失败才会回滚：
      * <pre>
-     * if (!OplusLauncherDbUtils.applyBatch(context, arrayList)) {
+     * if (!某系统LauncherDbUtils.applyBatch(context, arrayList)) {
      *     ... mBgDataModel.removeItem(context, itemInfo);   // 逐个移除
      *     return;
      * }
      * </pre>
-     * 只拦 insert 会让库干净但桌面照显图标（OP12 实测 2026-11-29），所以必须让整批失败。
+     * 只拦 insert 会让库干净但桌面照显图标（测试机 实测 2026-11-29），所以必须让整批失败。
      *
      * <p>判据只看行为：**一次写 2 条以上**就整批不让写。单条写入（用户拖一个图标、
      * 装一个应用）照常。空间自己那几条桌面初始化也会被一起拦掉 —— 分身空间不用系统

@@ -20,12 +20,12 @@ import java.util.concurrent.Executors;
 /**
  * 图标仓库：固定尺寸 Bitmap，内存 + 磁盘两级缓存。
  *
- * <p>为什么不用 Drawable 缓存（2026-11-25 在 G7 上实测）：
+ * <p>为什么不用 Drawable 缓存（2026-11-25 在 测试机 上实测）：
  * <ul>
  *   <li>{@code getApplicationIcon} 取 245 个系统应用共 2.9s，p90 25ms、最慢 175ms；
  *       用户应用 49 个也要 0.9s。第二遍（资源都已热）仍是 2.5s，说明慢的不是首次打开 APK。</li>
- *   <li>堆栈定位到 Flyme 改写了 {@code ApplicationPackageManager.getDrawable}，注入
- *       {@code FlymeThemeHelper.makeThemeIcon} —— 每次取图标都跑一遍主题图标替换。</li>
+ *   <li>堆栈定位到 某系统桌面 改写了 {@code ApplicationPackageManager.getDrawable}，注入
+ *       {@code 某系统桌面ThemeHelper.makeThemeIcon} —— 每次取图标都跑一遍主题图标替换。</li>
  *   <li>缓存的 Drawable 虽然省掉这次调用，但它持有 APK 的 Resources，首次 draw 仍会在
  *       绘制路径里加载资源；同一张图在 N 个分身行里各画一次就是 N 次。</li>
  * </ul>
@@ -100,7 +100,7 @@ final class IconStore {
      *
      * <p>整机三百多个包一次 {@code getPackageInfo} 约几十毫秒，所以固定丢到图标线程做，
      * 调用方在哪个线程都行。以前这里是 Drawable 缓存的 {@code evictAll()} —— 每次刷新
-     * 把 245 个系统应用全丢，重解一遍就是 2.9s（G7 实测）。
+     * 把 245 个系统应用全丢，重解一遍就是 2.9s（测试机 实测）。
      */
     static void syncAll(final java.util.Collection<String> pkgs) {
         final ExecutorService p = pool;

@@ -10,7 +10,7 @@ import io.github.libxposed.api.XposedInterface;
 /**
  * 解锁「我们建的空间」时补上 AOSP 本来就有的空值保护。
  *
- * <p>现象（G7 实测，2026-11-25）：{@code am unlock-user <自建 clone profile>} 之后
+ * <p>现象（测试机 实测，2026-11-25）：{@code am unlock-user <自建 clone profile>} 之后
  * system_server 必崩，dropbox 里是：
  * <pre>
  *   java.lang.NullPointerException: Attempt to read from field 'int android.content.pm.UserInfo.id'
@@ -25,7 +25,7 @@ import io.github.libxposed.api.XposedInterface;
  *
  * <p>AOSP 里这个方法只服务 <b>managed profile（工作资料）</b>：把工作资料的锁屏凭据
  * 绑到主用户上。clone profile 不属于 managed profile，本来就不该走这段；
- * Flyme 改坏了判断，对我们建的 profile 取 {@code UserInfo} 拿到 null 还继续读 {@code .id}。
+ * 某系统桌面 改坏了判断，对我们建的 profile 取 {@code UserInfo} 拿到 null 还继续读 {@code .id}。
  *
  * <p>处理：{@code profileId} 是我们的空间时直接返回（等价于 AOSP 对非 managed profile
  * 的早退），其余一律走原实现。不碰 999，也不改任何锁屏数据。

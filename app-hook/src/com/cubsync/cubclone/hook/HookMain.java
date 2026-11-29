@@ -105,7 +105,7 @@ public final class HookMain extends XposedModule {
      * 运行时白名单：只有这些包进程里才装「禁止补图标」的钩子。
      *
      * <p>注意这和 {@code scope.list} 是两件事：scope.list 是**默认注入范围**，只列已经确认
-     * 有这套私有实现的桌面（ColorOS 系）；这里是**一旦被注入就尝试挂载**的范围，留给用户在
+     * 有这套私有实现的桌面（某系统 系）；这里是**一旦被注入就尝试挂载**的范围，留给用户在
      * LSPosed 里手动勾选的其它桌面。没被注入的包根本走不到这里，留着不会主动碰别人进程。
      */
     private static final String[] LAUNCHERS = {
@@ -137,7 +137,7 @@ public final class HookMain extends XposedModule {
     /**
      * 普通应用进程的入口：媒体存储附加组 + 桌面的补图标拦截。
      *
-     * <p>桌面进程必须注入：ColorOS 桌面在完整重载时按「主空间已装但不在有效页」成批写
+     * <p>桌面进程必须注入：某系统 桌面在完整重载时按「主空间已装但不在有效页」成批写
      * 自己的库，写库不经过 system_server 的用户枚举，只能在桌面进程内拦
      * （{@link LauncherAddHook}）。{@link LauncherProfileHook} 负责用户枚举层，两者互补。
      */
@@ -184,14 +184,14 @@ public final class HookMain extends XposedModule {
         } catch (Throwable t) {
             Log.w(TAG, "install hook failed: " + t);
         }
-        // 整机用户数上限（Flyme/Lineage 压得比目标值小，建到一半就 "Maximum user limit"）
+        // 整机用户数上限（某系统桌面/Lineage 压得比目标值小，建到一半就 "Maximum user limit"）
         int cap = 0;
         try {
             cap = new UserCapHook(this).apply(cl);
         } catch (Throwable t) {
             Log.w(TAG, "user cap hook failed: " + t);
         }
-        // Flyme 跨用户启动拦截：只放行返回值 null 的情况（我们的空间否则打不开）
+        // 某系统桌面 跨用户启动拦截：只放行返回值 null 的情况（我们的空间否则打不开）
         int flyme = 0;
         try {
             flyme = new FlymeHook(this).apply(cl);
@@ -199,7 +199,7 @@ public final class HookMain extends XposedModule {
             Log.w(TAG, "flyme hook failed: " + t);
         }
         // 跨用户窗口可见性：full.SECONDARY 空间不在 mCurrentProfileIds 里，
-        // task 建出来也是 invisible（G7 实测）。这是让窗口真正显示的那一道闸。
+        // task 建出来也是 invisible（测试机 实测）。这是让窗口真正显示的那一道闸。
         int wm = 0;
         try {
             wm = new WmVisibleHook(this).apply(cl);
@@ -207,7 +207,7 @@ public final class HookMain extends XposedModule {
             Log.w(TAG, "wm hook failed: " + t);
         }
         // 让 MediaProvider 认自建空间与父用户共享媒体：vold 挂 clone 用户的
-        // Android/data 要过 FUSE 的跨用户 lookup，不放行整卷就回滚（G7 实测）
+        // Android/data 要过 FUSE 的跨用户 lookup，不放行整卷就回滚（测试机 实测）
         int mediaShare = 0;
         try {
             mediaShare = new MediaShareHook(this).apply(cl);
@@ -215,14 +215,14 @@ public final class HookMain extends XposedModule {
             Log.w(TAG, "mediaShare hook failed: " + t);
         }
         // 挂存储前先把该分身的媒体存储拉起来：FUSE 的服务方不在，vold 重绑
-        // Android/data 必然拿 EACCES，整卷回滚成 unmountable（G7 实测）
+        // Android/data 必然拿 EACCES，整卷回滚成 unmountable（测试机 实测）
         int mediaBoot = 0;
         try {
             mediaBoot = new MediaBootHook(this).apply(cl);
         } catch (Throwable t) {
             Log.w(TAG, "mediaBoot hook failed: " + t);
         }
-        // 解锁自建空间：Flyme 的 LockSettingsService.tieProfileLockIfNecessary 会对 null
+        // 解锁自建空间：某系统桌面 的 LockSettingsService.tieProfileLockIfNecessary 会对 null
         // UserInfo 取 .id，把 system_server 打死（详见 LockHook）
         int lock = 0;
         try {
@@ -239,7 +239,7 @@ public final class HookMain extends XposedModule {
             Log.w(TAG, "launcher hook failed: " + t);
         }
         // 装包/卸包回调：clone 是 user 0 的 profile，isEnabledProfileOf 恒真，
-        // launcher 收到 PACKAGE_ADDED 就直接加图标（OP12 实测）。这里把它对我们空间关掉。
+        // launcher 收到 PACKAGE_ADDED 就直接加图标（测试机 实测）。这里把它对我们空间关掉。
         int la = 0;
         try {
             la = new LauncherAppsHook(this).apply(cl);

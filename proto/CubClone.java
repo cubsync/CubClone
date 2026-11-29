@@ -118,7 +118,7 @@ public final class CubClone {
         // AOSP 正规路径：clone 是 parent（user 0）的 profile，只有把 parentId 传下去，
         // UserManagerService 才会写 profileGroupId=0。这个字段是同屏的硬前提：
         // 没有父组的 clone 只是一个带 PROFILE 标志的孤儿用户，启动后永远停在
-        // INITIALIZING、进程不建、visible=false（2026-11-25 G7 实测）。
+        // INITIALIZING、进程不建、visible=false（2026-11-25 测试机 实测）。
         Method m = pick("createProfileForUser");
         if (m != null) {
             Object r = (m.getParameterTypes().length == 4)
@@ -150,7 +150,7 @@ public final class CubClone {
 
         say("CREATED " + info);
         // 先把 uid 报给插件再 start-user：launcher 收到 USER_ADDED 就会拉 profile 列表，
-        // 那时属性里没有这个 uid 的话，桌面照样会摆出分身应用（G7 实测）。
+        // 那时属性里没有这个 uid 的话，桌面照样会摆出分身应用（测试机 实测）。
         addHookSpace(uid);
         markOwned(uid);
         // 附加组在进程启动时定死，新空间晚于媒体进程存在，必须让它重起一次才能带上
@@ -159,7 +159,7 @@ public final class CubClone {
         reloadMediaProvider(uid);
         sh("am", "start-user", String.valueOf(uid));
         // 建号只花 1 秒，等存储最长 25 秒。以前在这里死等，界面就一直是「创建中」，
-        // 用户以为卡住会反复点（G7 上一次连建 5 个）。现在建完立刻返回，
+        // 用户以为卡住会反复点（测试机 上一次连建 5 个）。现在建完立刻返回，
         // 等存储交给 settle 子命令，App 在后台跑。
         say("MODE=pending");
     }
@@ -290,7 +290,7 @@ public final class CubClone {
     /**
      * 等存储就绪（建号后异步挂载，最长 25 秒）。
      * 绝对不再降级成 full.SECONDARY：full 是独立用户，AOSP 必须切用户才显示，
-     * 建了也打不开（G7 实测）。
+     * 建了也打不开（测试机 实测）。
      */
     private static void settle(int uid) throws Exception {
         if (bfu()) return;
@@ -368,7 +368,7 @@ public final class CubClone {
      * <p>两个提前退出，避免白等：
      * <ul>
      *   <li>{@code mounted} → 成功；</li>
-     *   <li>{@code unmountable} → 这个卷在这台机器上永远挂不起来（G7 实测 sdcardfs 冲突，
+     *   <li>{@code unmountable} → 这个卷在这台机器上永远挂不起来（测试机 实测 sdcardfs 冲突，
      *       6 秒就到这个状态），再等也不会变，立刻返回。</li>
      * </ul>
      */
@@ -511,7 +511,7 @@ public final class CubClone {
 
     private static Method pick(String name) {
         // 优先 5 参数版本：createProfileForUser(..., disallowedPackages) 才是能「建号时不装」的那个；
-        // 4 参数版本没有这个参数，先拿到它的话清单会被静默丢掉（G7 实测过一次）。
+        // 4 参数版本没有这个参数，先拿到它的话清单会被静默丢掉（测试机 实测过一次）。
         Method four = null;
         for (Method m : UserManager.class.getDeclaredMethods()) {
             if (!name.equals(m.getName())) continue;

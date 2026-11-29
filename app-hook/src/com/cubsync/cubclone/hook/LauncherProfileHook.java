@@ -16,7 +16,7 @@ import io.github.libxposed.api.XposedInterface;
 /**
  * 让系统桌面（launcher）看不到我们建的空间。
  *
- * <p>现象（G7 实测，2026-11-25）：建一个 clone 空间并装进应用后，桌面自动多出一页——
+ * <p>现象（测试机 实测，2026-11-25）：建一个 clone 空间并装进应用后，桌面自动多出一页——
  * 空间里的电话/设置/图库/CubDesk 全被摆上去了，点开就是那个空间的数据。
  * launcher 的 {@code app_icons.db} 里能查到 {@code profileId=19} 与 {@code profileId=1022}
  * （19 是该空间的 userId，1022 是它的 serialNo）。
@@ -24,10 +24,10 @@ import io.github.libxposed.api.XposedInterface;
  * <p>根因是 AOSP 语义而不是厂商特例：{@code UserManager.getUserProfiles()} 的定义就是
  * 「当前用户 + 同一个 profile 组里的所有用户」，而 clone profile 的 {@code profileGroupId}
  * 就是父用户 0。launcher 拿这个列表去 {@code LauncherApps} 拉应用，自然把分身应用也当自己的。
- * ColorOS / Flyme / AOSP Launcher3 走的是同一套接口。
+ * 某系统 / 某系统桌面 / AOSP Launcher3 走的是同一套接口。
  *
  * <p>做法：hook {@code UserManagerService.getProfileIds()}，<b>只在调用者是桌面时</b>把返回数组里
- * 我们建的 uid 去掉。系统设置、权限管理、安装器拿这个列表不受影响；Flyme 自己的 999 和其他
+ * 我们建的 uid 去掉。系统设置、权限管理、安装器拿这个列表不受影响；某系统桌面 自己的 999 和其他
  * 用户一律不动。
  *
  * <p>为什么不动 launcher：动它要么给它加模块作用域（违背零配置），要么改它的数据库
@@ -64,7 +64,7 @@ final class LauncherProfileHook {
      * <p>系统进程内部直接调用 {@code getProfileIds} 时，{@code Binder.getCallingUid()} 读到的是
      * 这个线程上一次事务留下的值（脏值），可能是桌面。{@code CameraServiceProxy} 就是这样在
      * 自己的线程里算相机白名单的：一旦被当成桌面过滤，cameraserver 只拿到 {@code [0]}，
-     * 分身里所有应用连相机都被拒（2026-11-29 esp 实测：装本 hook 重启 → Allowed=0；卸掉 → 0,10,11）。
+     * 分身里所有应用连相机都被拒（2026-11-29 测试机 实测：装本 hook 重启 → Allowed=0；卸掉 → 0,10,11）。
      *
      * <p>所以在 {@code onTransact} 里打标记，只有事务内的调用才认 {@code getCallingUid()}。
      */

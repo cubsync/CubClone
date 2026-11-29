@@ -849,7 +849,7 @@ public class SettingsActivity extends Activity {
         // 只显示 perParent 会误导 —— 8A 实测 perParent 放到 100、mMaxAllowed 还是 3，界面写「已用 3 / 100」
         // 但第 4 个必然被拒，用户只会觉得「点了没反应」。
         final int cap = CloneStore.effectiveCap(perParent, maxAll);
-        // 「已用」要算上系统只读空间（一加 999）：主界面能看到它的分身，
+        // 「已用」要算上系统只读空间（某系统 999）：主界面能看到它的分身，
         // 这里写「已用 0 个」就是自相矛盾；上限判断仍只看我们自己建的
         // 有上限就一次说清「已用 N / M 个」；以前是「已用 N 个 … / M」，读起来别扭
         sb.append(cap > 0
@@ -864,7 +864,7 @@ public class SettingsActivity extends Activity {
 
         // 刚建好、还在准备的空间：本地先插一行，不等扫描（扫描要等系统把新用户列出来）。
         // 移除条件不是「就绪完成」，而是「扫描已经能看到它」——否则就绪很快时会空窗：
-        // 准备中行没了、真实行还没扫出来（G7 实测 3 秒空窗）。
+        // 准备中行没了、真实行还没扫出来（测试机 实测 3 秒空窗）。
         java.util.List<java.util.Map.Entry<Integer, String>> pend;
         synchronized (pendingNames) {
             for (java.util.Iterator<Integer> it = pendingNames.keySet().iterator(); it.hasNext(); ) {
@@ -923,7 +923,7 @@ public class SettingsActivity extends Activity {
             row.addView(tv);
 
             if (foreign.get(i).booleanValue()) {
-                // 一加自带 MultiApp 之类的空间：只看，不给改名/删除
+                // 某系统自带 MultiApp 之类的空间：只看，不给改名/删除
                 TextView ro = new TextView(this);
                 ro.setText(R.string.space_foreign);
                 ro.setTextSize(13);
@@ -1326,7 +1326,7 @@ public class SettingsActivity extends Activity {
         }
         final Set<String> defaults = CloneStore.defaultPreinstall(this);
         final Map<String, String> labels = new HashMap<String, String>();
-        // 不用 getInstalledApplications：Flyme 的「读取应用列表」隐私开关会因此每次弹系统授权框。
+        // 不用 getInstalledApplications：某系统桌面 的「读取应用列表」隐私开关会因此每次弹系统授权框。
         Intent i = new Intent(Intent.ACTION_MAIN, null);
         i.addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> ris = pm.queryIntentActivities(i, 0);

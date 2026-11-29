@@ -10,7 +10,7 @@ import android.os.Bundle;
  *
  * ⚠ 必须防重入：跨用户启动会把本 Activity 停掉，noHistory 又会让它被销毁，
  * 切回主用户时任务被重建 → onCreate 再跑一遍 → 又切去分身用户，
- * 表现就是「点快捷方式后那个应用一直循环打开」（ESP / 一加都复现）。
+ * 表现就是「点快捷方式后那个应用一直循环打开」（ESP / 某系统都复现）。
  * 所以同一个 uid+pkg 在 5 秒内只认一次，并且用完把整个任务删掉。
  */
 public class LaunchProxyActivity extends Activity {

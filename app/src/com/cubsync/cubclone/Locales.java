@@ -61,7 +61,7 @@ public final class Locales {
         Locale loc;
         if (tag == null) {
             // 跟随系统：必须显式 setLocale，不能裸 return base ——
-            // 一加 ColorOS 实测不写 persist.sys.locale（三个 locale 属性全空），
+            // 某系统 某系统 实测不写 persist.sys.locale（三个 locale 属性全空），
             // 应用进程默认 locale 被框架 fallback 成 en，系统明明 zh-CN 却整页英文。
             // 改读标准 Settings 键 system_locales（各 ROM 都写且值正确）。
             loc = systemLocale(base);

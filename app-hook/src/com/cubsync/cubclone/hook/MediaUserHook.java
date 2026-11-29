@@ -13,7 +13,7 @@ import io.github.libxposed.api.XposedInterface;
  * <p>AOSP 从 Android 11 起共享存储走 FUSE：所有用户共用 {@code /storage/emulated} 一个挂载，
  * 路径按调用者 uid 映射到 {@code /data/media/<uid>}。放不放行由 MediaProvider 的
  * {@code shouldAllowLookupForFuse(int uid, int targetUserId)} 决定，AOSP 只允许
- * 「同一用户」和「父用户 ↔ 子用户」；Flyme 又加了一层只认 999。
+ * 「同一用户」和「父用户 ↔ 子用户」；某系统桌面 又加了一层只认 999。
  *
  * <p>运行时新建的 CLONE 用户不在任何白名单里，所以 {@code /storage/emulated/<uid>}
  * 直接返回 EACCES——文件选择器「无任何文件」、应用保存到相册失败，都是这一条。

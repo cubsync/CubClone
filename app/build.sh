@@ -130,13 +130,22 @@ else
 fi
 
 # 同一个 dev.N 只出一次包：N 就是「这个版本号下第几次包」，重出会让两个不同的包撞号。
-# 已经存在同版本的包就停下，提示先 bump（确实要重出同一号：ALLOW_REBUILD=1 bash app/build.sh）。
-if [ -n "$PRE" ] && [ "${ALLOW_REBUILD:-0}" != "1" ]; then
-  PREV=$(ls -1 "$DIST"/CubClone-"$VNAME"+*.apk 2>/dev/null | head -1)
-  if [ -n "$PREV" ]; then
-    echo "    已存在同一版本的包：$(basename "$PREV")"
-    echo "    dev.N 只递增、不重出：先跑 bash app/bump.sh"
-    echo "    （确实要重出这一号：ALLOW_REBUILD=1 bash app/build.sh）"
+# 正式版同理：产物一出就是发布资产，重出得到的是同号不同字节的包（签名与时间戳不同），
+# 设备上装的、Release 上挂的、dist 里放的从此对不上账。两种情况都停下，提示先 bump。
+# 确实要重出同一号：ALLOW_REBUILD=1 bash app/build.sh <abi>。
+if [ "${ALLOW_REBUILD:-0}" != "1" ]; then
+  if [ -n "$PRE" ]; then
+    PREV=$(ls -1 "$DIST"/CubClone-"$VNAME"+*.apk 2>/dev/null | head -1)
+    if [ -n "$PREV" ]; then
+      echo "    已存在同一版本的包：$(basename "$PREV")"
+      echo "    dev.N 只递增、不重出：先跑 bash app/bump.sh"
+      echo "    （确实要重出这一号：ALLOW_REBUILD=1 bash app/build.sh）"
+      exit 1
+    fi
+  elif [ -f "$DIST/CubClone-$BUILDV-$ABI.apk" ]; then
+    echo "    已存在同版本的正式包：CubClone-$BUILDV-$ABI.apk"
+    echo "    正式版不重出：改 AndroidManifest.xml 的 versionName 再出"
+    echo "    （确实要重出这一号：ALLOW_REBUILD=1 bash app/build.sh $ABI）"
     exit 1
   fi
 fi

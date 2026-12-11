@@ -58,6 +58,16 @@ public final class Launcher {
 
     /** 拿到该用户在指定包下的启动组件；失败返回 null */
     private static String component(int uid, String pkg) {
+        String c = resolve(uid, pkg);
+        if (c != null) return c;
+        // 图标被隐藏的应用（LSPosed 等的「隐藏图标」＝把 launcher 组件设成 disabled）：
+        // resolve-activity 只认启用的组件，直接回「No activity found」。组件本身还在，
+        // 带 MATCH_DISABLED_COMPONENTS(512) 再查一次，alias 就启动它指向的 targetActivity
+        // —— 不动组件状态，主空间的隐藏照旧（LSPosed 管理器自己也是这么打开的）。
+        return disabledEntry(uid, pkg);
+    }
+
+    private static String resolve(int uid, String pkg) {
         String out = Shell.exec("cmd package resolve-activity --brief --user " + uid + " " + pkg);
         String last = null;
         for (String line : out.split("\n")) {
@@ -67,6 +77,42 @@ public final class Launcher {
             }
         }
         return last;
+    }
+
+    /**
+     * 从「含禁用组件」的查询里找还能起来的入口。
+     * -p 限定到这一个包，避免把系统里其它被禁用的组件卷进来；每块再核一次 packageName。
+     */
+    private static String disabledEntry(int uid, String pkg) {
+        String out = Shell.exec("cmd package query-activities --user " + uid
+                + " --query-flags 512 -a android.intent.action.MAIN"
+                + " -c android.intent.category.LAUNCHER -p " + pkg);
+        for (String block : out.split("Activity #")) {
+            if (!pkg.equals(field(block, "packageName="))) continue;
+            // alias 被禁用：targetActivity 才是真入口，禁用只作用在 alias 上
+            String target = field(block, "targetActivity=");
+            if (target != null) return pkg + "/" + target;
+            // 普通 activity 被禁用：shell 改不了组件状态（SecurityException: Shell cannot
+            // change component state），只有 root 能启用后启动；Shizuku-only 时如实失败
+            String name = field(block, "name=");
+            if (name != null && Shell.rootOk) {
+                Shell.exec("pm enable --user " + uid + " " + pkg + "/" + name);
+                String c = resolve(uid, pkg);
+                if (c != null) return c;
+            }
+        }
+        return null;
+    }
+
+    /** 取一段里 "key=value" 的 value（到空格或换行为止）；没有返回 null */
+    private static String field(String block, String key) {
+        int i = block.indexOf(key);
+        if (i < 0) return null;
+        String v = block.substring(i + key.length()).trim();
+        int e = v.indexOf('\n');
+        int sp = v.indexOf(' ');
+        if (e < 0 || (sp >= 0 && sp < e)) e = sp;
+        return e > 0 ? v.substring(0, e) : v;
     }
 
     /** 把主用户已有的应用装进分身（不是重新下载，是点亮安装状态） */

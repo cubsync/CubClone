@@ -824,7 +824,10 @@ public class MainActivity extends Activity {
         PackageManager pm = getPackageManager();
         Intent i = new Intent(Intent.ACTION_MAIN, null);
         i.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> ris = pm.queryIntentActivities(i, 0);
+        // MATCH_DISABLED_COMPONENTS(512)：图标被隐藏的应用（LSPosed 的「隐藏图标」＝把
+        // launcher 组件设成 disabled）不带这个 flag 就整个查不到 —— 名字退回包名、主列表里
+        // 没有条目，点「最近打开」里那条时 findGroup 拿不到 Group，静默无反应。
+        List<ResolveInfo> ris = pm.queryIntentActivities(i, PackageManager.MATCH_DISABLED_COMPONENTS);
         if (ris == null || ris.isEmpty()) return;
         // 不在这里清空图标缓存：包列表刷新 ≠ 图标变了。测试机 上 245 个系统应用重解一遍是 2.9s，
         // 原来每次进这个函数都 evictAll，等于把最贵的那段又跑一次。改为按 lastUpdateTime
@@ -3003,7 +3006,15 @@ public class MainActivity extends Activity {
                 public void onClick(View v) {
                     if (uid == 0) {
                         Group pg = findGroup(pkg);
-                        if (pg != null) openPrimary(pg);
+                        // 元信息还没扫完（或该页签没这个包）时也要能点开：现拼一个，
+                        // 别让主空间的条目因为查不到 Group 就静默不动
+                        if (pg == null) {
+                            pg = new Group();
+                            pg.pkg = pkg;
+                            String lb = labelCache.get(pkg);
+                            pg.label = lb != null ? lb : pkg;
+                        }
+                        openPrimary(pg);
                     } else {
                         onRecentClick(uid, pkg, c);
                     }

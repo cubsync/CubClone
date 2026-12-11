@@ -17,6 +17,9 @@ keystore.properties
 # 本机环境
 local.properties
 
+# 工作区记忆/日志（本机工具生成，含设备与过程信息）
+.workbuddy/
+
 # Shizuku 官方成品/原始包（不进库，构建只需要 api-classes.jar + provider-classes.jar + gen）
 app/libs/shizuku.apk
 app/libs/starter.so

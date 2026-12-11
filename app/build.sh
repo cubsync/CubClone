@@ -72,7 +72,7 @@ else
   cp -f "$NG/$ABI.so" "$OUT/assets/zygisk-$ABI.so"
 fi
 
-echo "[0/7] 自检：UI 配色 + 中英资源 + 公开文档"
+echo "[0/7] 自检：UI 配色 + 中英资源 + 公开文档 + 发行说明"
 # 背景色由应用自己按深浅色画，系统主题给的 Button/CheckBox 默认色不会跟着变；
 # 这类「深色下按钮变黑字」的问题反复出现，编译前直接拦住（tools/check-ui-colors.py）。
 PYEXE="${PYTHON_EXE:-D:/Dev/Python/Env/Python312/python.exe}"
@@ -81,6 +81,8 @@ if [ -f "$PYEXE" ]; then
   "$PYEXE" tools/check-i18n.py || exit 1
   # 公开仓的 md 只写规则与事实：机型、厂商、第三方应用名、内网地址、「实测」过程一律拦下
   "$PYEXE" tools/check-public-docs.py
+  # 发行说明必须中英双语（docs/VERSIONING.md「发布说明」）：中文在前、--- 分隔、英文在后
+  "$PYEXE" tools/check-release-notes.py || exit 1
 else
   echo "  跳过：找不到 python（$PYEXE），设 PYTHON_EXE 指过去再编"
 fi

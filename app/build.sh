@@ -161,8 +161,8 @@ echo "[6/7] zipalign"
 
 echo "[7/7] 签名"
 # 签名凭据在本机（⛔不进仓库）：storeFile/storePassword/keyAlias/keyPassword
-# 默认 D:/Dev/!Key/cubclone-signing.properties，可用环境变量 CUBCLONE_SIGNING 覆盖
-PROPS="${CUBCLONE_SIGNING:-D:/Dev/!Key/cubclone-signing.properties}"
+# 默认 D:/Dev/!Key/signing/cubclone/cubclone-signing.properties，可用环境变量 CUBCLONE_SIGNING 覆盖
+PROPS="${CUBCLONE_SIGNING:-D:/Dev/!Key/signing/cubclone/cubclone-signing.properties}"
 [ -f "$PROPS" ] || { echo "缺签名凭据: $PROPS"; exit 1; }
 KS=$(sed -n 's/^storeFile=//p' "$PROPS")
 SP=$(sed -n 's/^storePassword=//p' "$PROPS")

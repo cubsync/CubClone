@@ -87,7 +87,7 @@ PY
 "$BT/zipalign.exe" -f -p 4 "$OUT/unaligned.apk" "$OUT/aligned.apk"
 
 echo "[6/6] 签名"
-PROPS="${CUBCLONE_SIGNING:-D:/Dev/!Key/cubclone-signing.properties}"
+PROPS="${CUBCLONE_SIGNING:-D:/Dev/!Key/signing/cubclone/cubclone-signing.properties}"
 [ -f "$PROPS" ] || { echo "缺签名凭据: $PROPS"; exit 1; }
 KS=$(sed -n 's/^storeFile=//p' "$PROPS")
 SP=$(sed -n 's/^storePassword=//p' "$PROPS")

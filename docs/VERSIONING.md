@@ -114,6 +114,8 @@ release 点成正式。
 | Android（测试包） | `dist/CubClone-<版本号>+<短提交号>-<abi|universal>.apk` —— 版本号部分与应用内「关于」显示的 `versionName` 完全一致 |
 | 桌面 | 暂无 |
 
+收版那两份产物由 `bash app/build.sh`（不传参）一次出齐，各自按 ABI 原子替换旧包；只出单个架构时显式传 ABI（如 `arm64-v8a`，装机测试用）。
+
 产物名带版本号，出到仓库根的 `dist/`；`build/` 放中间件。两者都在 `.gitignore` 里，不入库。
 每出一个测试包，同版本的旧 `+*.apk` 当场删掉；手机 `Download` 里也只留最新那一个。
 

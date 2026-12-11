@@ -56,7 +56,8 @@ No Gradle — plain Android build tools (aapt2 / javac / d8 / apksigner).
 
 # 2) the app; signing credentials are read from $CUBCLONE_SIGNING
 #    (default: ./signing.properties, which is git-ignored)
-(cd app && ./build.sh)             # arm64-v8a (default)
+(cd app && ./build.sh)             # release pair: arm64-v8a + universal
+(cd app && ./build.sh arm64-v8a)   # single ABI (e.g. to install on one phone)
 (cd app && ./build.sh universal)   # all ABIs in one APK
 ```
 

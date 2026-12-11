@@ -3,13 +3,25 @@
 # 中间件：build/app/   交付物：dist/CubClone-<versionName>.apk
 set -eu
 cd "$(dirname "${BASH_SOURCE[0]}")"
+SELF="$(pwd)/$(basename "${BASH_SOURCE[0]}")"
 
 # 按 ABI 出包：assets/zstd 只有一份 zstd 会被打进包，别的架构带上也跑不了、白占 300~400 KB
-# 用法：bash app/build.sh [universal|arm64-v8a|armeabi-v7a|x86_64]，不传 = universal
-#   交付默认一个 universal 包（全架构一份），别只出 arm64 —— 用户设备矩阵里有 32 位和模拟器。
-#   要省体积时才显式传 arm64-v8a 出单架构包（只用于临时测试）。
-ABI="${1:-${ABI:-universal}}"
+# 用法：bash app/build.sh [arm64-v8a|universal|armeabi-v7a|x86_64]，不传 = 两个包都出
+#   收版产物就是 arm64-v8a + universal 两份（docs/VERSIONING.md「Android（收版）」），
+#   不传参就一次出齐，不用打两遍命令、也不会漏掉 universal。
+#   只要一个架构时才显式传参（临时测试 / 补单个 ABI）。
+ABI="${1:-${ABI:-both}}"
 case "$ABI" in all|universal) ABI=universal ;; esac
+
+# both：依次出 arm64-v8a + universal，各自按 ABI 原子替换自己的旧包（第 176 行）。
+# 第二遍必须 ALLOW_REBUILD —— 否则会被「同一 dev.N 只出一次」拦住，
+# 而这两个包本来就属于同一个版本号。
+if [ "$ABI" = both ]; then
+  bash "$SELF" arm64-v8a || exit 1
+  ALLOW_REBUILD=1 bash "$SELF" universal || exit 1
+  echo "OK（arm64-v8a + universal）"
+  exit 0
+fi
 
 SDK="${ANDROID_HOME:-D:/Dev/Android/Sdk}"
 BT="$SDK/build-tools/35.0.0"

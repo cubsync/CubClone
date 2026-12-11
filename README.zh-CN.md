@@ -46,7 +46,8 @@ CubClone（分身空间）是一个 Android 应用多开工具。它不虚拟化
 
 # 2) 应用本体；签名凭据从 $CUBCLONE_SIGNING 读
 #    （默认 ./signing.properties，该文件已在 .gitignore 里）
-(cd app && ./build.sh)             # arm64-v8a（默认）
+(cd app && ./build.sh)             # 收版两个包：arm64-v8a + universal
+(cd app && ./build.sh arm64-v8a)   # 只出单架构（如装到某一台手机）
 (cd app && ./build.sh universal)   # 全架构打成一个包
 ```
 
